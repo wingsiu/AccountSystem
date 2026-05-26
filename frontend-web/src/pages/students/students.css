@@ -1,0 +1,85 @@
+.students-workspace .phone-source-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.students-workspace .phone-source-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.students-workspace .fill-phone-btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 0.78rem;
+  background: #e8f4fd;
+  color: #1d4f95;
+  border: 1px solid #b6d9f5;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.students-workspace .fill-phone-btn:hover {
+  background: #d4e8fc;
+}
+
+.students-workspace .wa-link {
+  font-size: 0.78rem;
+  color: #128c7e;
+  text-decoration: none;
+}
+
+.students-workspace .wa-link:hover {
+  text-decoration: underline;
+}
+
+.students-workspace .edit-row input[type="text"] {
+  width: 100%;
+  min-width: 100px;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+
+.students-workspace .save-row-btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+}
+
+.students-workspace .batch-save-btn {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  background: #1d4f95;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.students-workspace .batch-save-btn:hover:not(:disabled) {
+  background: #163d74;
+}
+
+.students-workspace .batch-save-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.students-workspace tr.row-missing-wa {
+  background: #fffbeb;
+}
+
+.students-workspace tr.row-has-wa {
+  background: #f0fdf4;
+}

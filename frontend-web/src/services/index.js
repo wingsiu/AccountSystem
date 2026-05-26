@@ -45,6 +45,20 @@ export const incomeService = {
   updateEntry: (entryId, data) => apiClient.put(`/income-entries/${entryId}`, data),
 };
 
+export const studentsService = {
+  listStudents: (params) => apiClient.get('/students', { params }),
+  updateStudent: (id, data) => apiClient.put(`/students/${id}`, data),
+  batchUpdateStudents: (students) => apiClient.post('/students/batch', { students }),
+  previewPhone: (id, source) => apiClient.post(`/students/${id}/preview-phone`, { source }),
+};
+
+export const billingService = {
+  getPreview: (date) => apiClient.get('/billing/preview', {
+    params: date ? { date } : {},
+  }),
+  confirmBatch: (payload) => apiClient.post('/billing/confirm', payload),
+};
+
 export const reportService = {
   getTrialBalance: (fiscalYearId) => apiClient.get('/reports/trial-balance', {
     params: { fiscal_year: fiscalYearId }

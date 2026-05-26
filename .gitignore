@@ -48,6 +48,12 @@ frontend-miniprogram/miniprogram_npm/
 .vscode/
 .idea/
 
+# Database backups (local only)
+backups/
+*.sql
+!database/migrations/
+!database/migrations/**
+
 # Logs
 *.log
 npm-debug.log*

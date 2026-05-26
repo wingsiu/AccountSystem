@@ -47,4 +47,16 @@ func routes(_ app: Application) throws {
 
     // Report routes
     try readProtected.register(collection: ReportController())
+
+    // Student billing (ark invoices)
+    let billingController = BillingController()
+    readProtected.get("billing", "preview", use: billingController.preview)
+    writeProtected.post("billing", "confirm", use: billingController.confirm)
+
+    // Students / WhatsApp directory (Phase 3)
+    let studentsController = StudentsController()
+    readProtected.get("students", use: studentsController.list)
+    writeProtected.post("students", "batch", use: studentsController.batchUpdate)
+    readProtected.post("students", ":id", "preview-phone", use: studentsController.previewPhone)
+    writeProtected.put("students", ":id", use: studentsController.update)
 }
