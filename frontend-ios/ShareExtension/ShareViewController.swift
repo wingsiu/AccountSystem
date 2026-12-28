@@ -115,22 +115,13 @@ final class ShareViewController: UIViewController {
       throw ShareError.noImage
     }
     var images: [UIImage] = []
-    let types: [UTType] = [.image, .jpeg, .png, .heic, .heif, .fileURL, .data]
     for item in items {
       guard let attachments = item.attachments else { continue }
       for provider in attachments {
-        var loaded = false
-        for type in types where provider.hasItemConformingToTypeIdentifier(type.identifier) {
-          if let img = try? await loadImage(from: provider, type: type) {
-            images.append(img)
-            loaded = true
-            break
-          }
-        }
-        if !loaded {
-          if let img = try? await loadUIImageObject(from: provider) {
-            images.append(img)
-          }
+        // WhatsApp photo shares often include a text attachment beside the image.
+        guard isImageAttachment(provider) else { continue }
+        if let img = try? await loadImage(from: provider) {
+          images.append(img)
         }
         if images.count >= 10 { break }
       }
@@ -139,46 +130,110 @@ final class ShareViewController: UIViewController {
     return images
   }
 
-  private func loadImage(from provider: NSItemProvider, type: UTType) async throws -> UIImage? {
-    if type == .fileURL {
-      let url: URL = try await withCheckedThrowingContinuation { cont in
-        provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { item, error in
-          if let error { cont.resume(throwing: error); return }
-          if let url = item as? URL {
-            cont.resume(returning: url)
-          } else if let data = item as? Data, let u = URL(dataRepresentation: data, relativeTo: nil) {
-            cont.resume(returning: u)
-          } else {
-            cont.resume(throwing: ShareError.noImage)
-          }
-        }
-      }
-      let accessed = url.startAccessingSecurityScopedResource()
-      defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-      guard let data = try? Data(contentsOf: url), let img = UIImage(data: data) else { return nil }
-      return img
+  private func isImageAttachment(_ provider: NSItemProvider) -> Bool {
+    let imageTypes: [UTType] = [.image, .jpeg, .png, .heic, .heif]
+    if imageTypes.contains(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) }) {
+      return true
+    }
+    if provider.registeredTypeIdentifiers.contains(where: { UTType($0)?.conforms(to: .image) == true }) {
+      return true
+    }
+    return provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+  }
+
+  /// WhatsApp / Photos often return UIImage, a file URL, or Data from `loadItem`.
+  private func loadImage(from provider: NSItemProvider) async throws -> UIImage? {
+    if let typeID = preferredImageTypeIdentifier(from: provider),
+       let image = try? await loadImageViaItem(provider, typeIdentifier: typeID) {
+      return image
     }
 
-    let data: Data = try await withCheckedThrowingContinuation { cont in
-      provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, error in
-        if let error { cont.resume(throwing: error); return }
-        guard let data else {
-          cont.resume(throwing: ShareError.noImage)
-          return
+    if provider.canLoadObject(ofClass: UIImage.self) {
+      if let image = try await withCheckedThrowingContinuation({ (cont: CheckedContinuation<UIImage?, Error>) in
+        _ = provider.loadObject(ofClass: UIImage.self) { obj, error in
+          if let error { cont.resume(throwing: error); return }
+          cont.resume(returning: obj as? UIImage)
         }
+      }) {
+        return image
+      }
+    }
+
+    if let typeID = preferredImageTypeIdentifier(from: provider),
+       let data = try? await loadData(from: provider, typeIdentifier: typeID),
+       let image = UIImage(data: data) {
+      return image
+    }
+
+    return try await loadImageFromFileURL(provider)
+  }
+
+  private func preferredImageTypeIdentifier(from provider: NSItemProvider) -> String? {
+    for id in provider.registeredTypeIdentifiers {
+      if UTType(id)?.conforms(to: .image) == true {
+        return id
+      }
+    }
+    let imageTypes: [UTType] = [.jpeg, .png, .heic, .heif, .image]
+    return imageTypes.first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) })?.identifier
+  }
+
+  private func loadImageViaItem(_ provider: NSItemProvider, typeIdentifier: String) async throws -> UIImage? {
+    guard provider.hasItemConformingToTypeIdentifier(typeIdentifier) else { return nil }
+    let item: NSSecureCoding? = try await withCheckedThrowingContinuation { cont in
+      provider.loadItem(forTypeIdentifier: typeIdentifier, options: nil) { item, error in
+        if let error { cont.resume(throwing: error); return }
+        cont.resume(returning: item)
+      }
+    }
+    return image(fromLoadedItem: item)
+  }
+
+  private func loadData(from provider: NSItemProvider, typeIdentifier: String) async throws -> Data? {
+    try await withCheckedThrowingContinuation { cont in
+      provider.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, error in
+        if let error { cont.resume(throwing: error); return }
         cont.resume(returning: data)
       }
     }
-    return UIImage(data: data)
   }
 
-  private func loadUIImageObject(from provider: NSItemProvider) async throws -> UIImage? {
-    try await withCheckedThrowingContinuation { cont in
-      provider.loadObject(ofClass: UIImage.self) { obj, error in
+  private func loadImageFromFileURL(_ provider: NSItemProvider) async throws -> UIImage? {
+    let fileURLType = UTType.fileURL.identifier
+    guard provider.hasItemConformingToTypeIdentifier(fileURLType) else { return nil }
+    let item: NSSecureCoding? = try await withCheckedThrowingContinuation { cont in
+      provider.loadItem(forTypeIdentifier: fileURLType, options: nil) { item, error in
         if let error { cont.resume(throwing: error); return }
-        cont.resume(returning: obj as? UIImage)
+        cont.resume(returning: item)
       }
     }
+    return image(fromLoadedItem: item)
+  }
+
+  private func image(fromLoadedItem item: NSSecureCoding?) -> UIImage? {
+    if let image = item as? UIImage {
+      return image
+    }
+    if let data = item as? Data {
+      if let image = UIImage(data: data) { return image }
+      if let url = URL(dataRepresentation: data, relativeTo: nil) {
+        return image(fromFileURL: url)
+      }
+    }
+    if let url = item as? URL {
+      return image(fromFileURL: url)
+    }
+    return nil
+  }
+
+  private func image(fromFileURL url: URL) -> UIImage? {
+    let accessed = url.startAccessingSecurityScopedResource()
+    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+    if let image = UIImage(contentsOfFile: url.path) {
+      return image
+    }
+    guard let data = try? Data(contentsOf: url) else { return nil }
+    return UIImage(data: data)
   }
 }
 

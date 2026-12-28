@@ -20,6 +20,17 @@ SwiftUI admin app for fingerprint train + payment-photo match.
    ```
 4. In Xcode: enable App Group `group.com.alpha.arkadmin` for both targets (Capabilities).
 5. Run on a device (Share Extension needs a real device for WhatsApp).
+6. Open **Ark Admin** once after install so iOS registers the share extension.
+
+## WhatsApp share sheet
+
+Share a payment photo from WhatsApp → **Ark Admin**. WhatsApp often attaches the photo together with text; the share extension stays visible for that payload and loads the image.
+
+If **Ark Admin** is missing from the Share sheet:
+
+1. Reinstall from Xcode (an expired free-team profile hides the share extension).
+2. Open the **Ark Admin** app once.
+3. In the Share sheet, swipe the app icons → **More** → **Edit** → enable **Ark Admin**.
 
 ## API (NAS)
 
