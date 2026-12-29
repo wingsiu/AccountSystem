@@ -1,0 +1,344 @@
+.send-invoices-workspace .message-compose-bar {
+  display: grid;
+  grid-template-columns: minmax(160px, auto) minmax(180px, 280px) 1fr;
+  gap: 12px 16px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+
+.send-invoices-workspace .early-bird-checkbox {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.send-invoices-workspace .early-bird-checkbox input {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.send-invoices-workspace .early-bird-hint p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #6b7280;
+  line-height: 1.45;
+}
+
+.send-invoices-workspace .summer-badge,
+.send-invoices-workspace .early-bird-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.send-invoices-workspace .summer-badge {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.send-invoices-workspace .early-bird-badge {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.send-invoices-workspace .early-bird-apply-btn {
+  background: #fff7ed;
+  border-color: #fdba74;
+  color: #9a3412;
+}
+
+.send-invoices-workspace .compose-loading {
+  align-self: center;
+  font-size: 0.82rem;
+  color: #1d4f95;
+  font-weight: 600;
+}
+
+.send-invoices-workspace .compose-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: #374151;
+}
+
+.send-invoices-workspace .compose-field span {
+  font-weight: 600;
+}
+
+.send-invoices-workspace .compose-heading .search-input {
+  width: 100%;
+}
+
+.send-invoices-workspace .remarks-input {
+  width: 100%;
+  min-height: 72px;
+  padding: 8px 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-family: inherit;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.send-invoices-workspace .remarks-input:focus {
+  outline: none;
+  border-color: #1d4f95;
+  box-shadow: 0 0 0 2px rgba(29, 79, 149, 0.15);
+}
+
+@media (max-width: 720px) {
+  .send-invoices-workspace .message-compose-bar {
+    grid-template-columns: 1fr;
+  }
+}
+
+.send-invoices-workspace .send-banner {
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  border-radius: 8px;
+  font-size: 0.86rem;
+  color: #14532d;
+}
+
+.send-invoices-workspace .date-sep {
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+.send-invoices-workspace .send-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+}
+
+.send-invoices-workspace .select-all-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.send-invoices-workspace .batch-mark-btn {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  background: #0f766e;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.send-invoices-workspace .batch-mark-btn:hover:not(:disabled) {
+  background: #0d5f58;
+}
+
+.send-invoices-workspace .batch-mark-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.send-invoices-workspace .invoice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.send-invoices-workspace .invoice-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.send-invoices-workspace .invoice-card.has-wa {
+  border-left: 4px solid #25d366;
+}
+
+.send-invoices-workspace .invoice-card.no-wa {
+  border-left: 4px solid #f59e0b;
+  background: #fffbeb;
+}
+
+.send-invoices-workspace .invoice-card.is-sent {
+  opacity: 0.85;
+  background: #f8fafc;
+}
+
+.send-invoices-workspace .invoice-card-head {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+}
+
+.send-invoices-workspace .inv-check {
+  padding-top: 4px;
+}
+
+.send-invoices-workspace .inv-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.send-invoices-workspace .inv-main h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.send-invoices-workspace .inv-main .chi {
+  font-weight: normal;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+.send-invoices-workspace .inv-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 6px;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.send-invoices-workspace .inv-meta .warn {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.send-invoices-workspace .sent-badge {
+  color: #0f766e;
+  font-weight: 600;
+}
+
+.send-invoices-workspace .paid-badge {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.send-invoices-workspace .inv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.send-invoices-workspace .wa-share-btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: #128c7e;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.send-invoices-workspace .wa-share-btn:hover {
+  background: #0e6f64;
+}
+
+.send-invoices-workspace .wa-open-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: #25d366;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.send-invoices-workspace .wa-web-fallback {
+  font-size: 0.75rem;
+}
+
+.send-invoices-workspace .wa-open-btn:hover {
+  background: #1da851;
+}
+
+.send-invoices-workspace .wa-api-btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: #1d4f95;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.send-invoices-workspace .wa-api-btn:hover:not(:disabled) {
+  background: #163d74;
+}
+
+.send-invoices-workspace .wa-api-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.send-invoices-workspace .wa-config-ok {
+  color: #0f766e;
+  font-weight: 600;
+}
+
+.send-invoices-workspace .wa-config-warn {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.send-invoices-workspace .wa-manual-btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: #25d366;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.send-invoices-workspace .wa-manual-btn:hover {
+  background: #1da851;
+}
+
+.send-invoices-workspace .message-preview {
+  margin: 0;
+  padding: 12px 14px;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  font-family: inherit;
+}
+
+.send-invoices-workspace .empty-hint {
+  padding: 24px;
+  text-align: center;
+  color: #64748b;
+}

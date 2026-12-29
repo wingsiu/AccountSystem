@@ -1,0 +1,377 @@
+.payments-workspace .date-sep {
+  color: #64748b;
+  padding: 0 4px;
+}
+
+.payments-workspace .payments-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px;
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  border-radius: 8px;
+}
+
+.payments-workspace .payments-batch-bar.personal-mode {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.payments-workspace .personal-hint {
+  font-size: 0.9rem;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.payments-workspace tr.row-missing-date {
+  outline: 2px solid #f59e0b;
+}
+
+.payments-workspace .cell-date-required {
+  border-color: #f59e0b;
+  background: #fffbeb;
+}
+
+.payments-workspace .payments-batch-bar label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.82rem;
+}
+
+.payments-workspace .batch-save-btn {
+  height: 34px;
+  padding: 0 14px;
+  background: #15803d;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.payments-workspace .batch-save-btn:hover:not(:disabled) {
+  background: #166534;
+}
+
+.payments-workspace .batch-save-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.payments-workspace .early-bird-apply-btn {
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  color: #9a3412;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.payments-workspace .early-bird-apply-btn:hover:not(:disabled) {
+  background: #ffedd5;
+}
+
+.payments-workspace .early-bird-apply-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.payments-workspace .payments-upload-panel {
+  margin-bottom: 20px;
+  padding: 12px;
+  border: 1px dashed #94a3b8;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.payments-workspace .payments-upload-panel h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.payments-workspace .print-preview-btn {
+  padding: 3px 10px;
+  font-size: 0.8rem;
+  border: 1px solid #94a3b8;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.payments-workspace .print-preview-btn:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+
+.payments-workspace .print-preview-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.payments-workspace .upload-matches {
+  margin-top: 12px;
+}
+
+.payments-workspace tr.row-clickable {
+  cursor: pointer;
+}
+
+.payments-workspace tr.row-selected {
+  background: #dbeafe;
+}
+
+.payments-workspace tr.row-selected.row-has-photo {
+  background: #bfdbfe;
+}
+
+
+.payments-workspace tr.row-warn {
+  background: #fff7ed;
+}
+
+.payments-workspace .photo-cell {
+  white-space: nowrap;
+}
+
+.payments-workspace .photo-attach-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.payments-workspace .photo-thumb-btn {
+  padding: 0;
+  border: 1px solid #94a3b8;
+  border-radius: 4px;
+  background: #fff;
+  cursor: zoom-in;
+  line-height: 0;
+}
+
+.payments-workspace .photo-thumb {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  display: block;
+  border-radius: 3px;
+}
+
+.payments-workspace .photo-thumb-server {
+  width: 48px;
+  height: 48px;
+  font-size: 0.7rem;
+  line-height: 48px;
+  text-align: center;
+  color: #1d4ed8;
+  cursor: zoom-in;
+}
+
+.payments-workspace .photo-clear-btn {
+  border: none;
+  background: transparent;
+  color: #b91c1c;
+  font-size: 1.1rem;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.payments-workspace .photo-attach {
+  display: inline-block;
+  padding: 2px 8px;
+  font-size: 0.8rem;
+  background: #e2e8f0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.payments-workspace .photo-attach:hover {
+  background: #cbd5e1;
+}
+
+.photo-preview-dock {
+  position: fixed;
+  top: 72px;
+  right: 12px;
+  bottom: 12px;
+  width: min(420px, 92vw);
+  z-index: 100000;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.28);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.photo-preview-dock-bar {
+  flex: 0 0 auto;
+  padding: 10px 12px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.photo-preview-dock-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.85rem;
+}
+
+.photo-preview-dock-title span {
+  color: #64748b;
+  font-size: 0.78rem;
+  word-break: break-all;
+}
+
+.photo-preview-dock-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.photo-preview-dock-body {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 10px;
+  background: #0f172a;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.photo-preview-dock-body img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 4px;
+}
+
+.photo-preview-dock-body p {
+  color: #e2e8f0;
+  padding: 16px;
+}
+
+.photo-preview-dock-hint {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 0.75rem;
+  color: #64748b;
+  background: #f8fafc;
+  border-top: 1px solid #e2e8f0;
+}
+
+/* legacy modal styles unused — keep harmless */
+.photo-modal-backdrop {
+  display: none;
+}
+
+.payments-workspace .payments-selected-cart {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.payments-workspace .cart-hidden {
+  color: #1d4ed8;
+}
+
+.payments-workspace .cart-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.payments-workspace .cart-chip {
+  border: 1px solid #93c5fd;
+  background: #fff;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.payments-workspace .cart-chip:hover {
+  background: #dbeafe;
+}
+
+
+.payments-workspace .upload-matches table {
+  width: 100%;
+  font-size: 0.85rem;
+  margin-bottom: 10px;
+}
+
+.payments-workspace tr.row-warn {
+  background: #fef3c7;
+}
+
+.payments-workspace .payments-table .class-cell {
+  max-width: 140px;
+  font-size: 0.8rem;
+}
+
+.payments-workspace .payments-table .remarks-cell {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8rem;
+}
+
+.payments-workspace .cell-date {
+  min-width: 130px;
+}
+
+/*
+ * Native date calendars paint inside the overflow box. Always leave room under the
+ * last row so the picker is not clipped (overflow-x:auto also clips overflow-y).
+ */
+.payments-workspace .table-wrap {
+  overflow-x: auto;
+  padding-bottom: 340px;
+}
+
+.payments-workspace .payments-table td {
+  overflow: visible;
+}
+
+.payments-workspace tr.row-unpaid {
+  background: #fffbeb;
+}
+
+.payments-workspace tr.row-has-photo {
+  background: #ecfdf5;
+}
+
+.payments-workspace .cell-cheque {
+  width: 88px;
+  padding: 2px 4px;
+}
+
+.payments-workspace .cell-bank {
+  max-width: 110px;
+  padding: 2px 4px;
+}
+
+.payments-workspace .empty-hint {
+  padding: 16px;
+  color: #64748b;
+}

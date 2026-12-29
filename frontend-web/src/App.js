@@ -5,13 +5,52 @@ import { clearAuthToken, setAuthToken } from './services/apiClient';
 import TransactionsPage from './pages/transactions/transactions';
 import ReportsPage from './pages/reports/reports';
 import IncomePage from './pages/income/income';
+import BillingPage from './pages/billing/billing';
+import StudentsPage from './pages/students/students';
+import ClassesPage from './pages/classes/classes';
+import SendInvoicesPage from './pages/send-invoices/send-invoices';
+import PaymentsPage from './pages/payments/payments';
+import PaymentPrintPage from './pages/payment-print/payment-print';
+import ReceiptBackfillPage from './pages/receipt-backfill/receipt-backfill';
 
-const MENU_ITEMS = [
-  { key: 'transactions', title: 'Transactions (View, Edit, Input, Import)', subtitle: '交易查看、編輯、輸入、導入' },
-  { key: 'reports', title: 'Reports', subtitle: '報表' },
-  { key: 'accounts', title: 'View / Edit Accounts', subtitle: '帳戶查看與編輯' },
-  { key: 'income', title: 'Income Entries', subtitle: '收入分錄 (4100) 連結管理' },
+const TOP_SECTIONS = [
+  {
+    key: 'account',
+    title: 'Account System',
+    subtitle: '會計系統 — 總帳、報表、帳戶',
+    description: 'Ledger, bank transactions, financial reports, and chart of accounts.',
+  },
+  {
+    key: 'admin',
+    title: 'Admin',
+    subtitle: '行政 — 學生、課堂、學費 (原 ark)',
+    description: 'School admin: students, classes, billing — migrated from legacy ark.',
+  },
 ];
+
+const MENU_BY_SECTION = {
+  account: [
+    { key: 'transactions', title: 'Transactions', subtitle: '交易查看、編輯、輸入、導入' },
+    { key: 'reports', title: 'Reports', subtitle: '試算表、損益、資產負債表' },
+    { key: 'accounts', title: 'Accounts', subtitle: '帳戶主檔查看與編輯' },
+    { key: 'income', title: 'Income (4100)', subtitle: '收入分錄連結學生交易' },
+  ],
+  admin: [
+    { key: 'billing', title: 'Student Billing', subtitle: '學費發票 — 批量預覽與建立', ready: true },
+    { key: 'send-invoices', title: 'Send Invoices', subtitle: 'WhatsApp 發送學費發票', ready: true },
+    { key: 'students', title: 'Students', subtitle: '學生資料、WhatsApp 通訊錄', ready: true },
+    { key: 'classes', title: 'Classes & Lessons', subtitle: '班級、課堂 (ark)', ready: true },
+    { key: 'timetable', title: 'Timetable', subtitle: '時間表 (ark)', ready: false },
+    { key: 'payments', title: 'Payments', subtitle: '收款狀態、支票 (ark)', ready: true },
+    { key: 'payment-print', title: 'Print receipts', subtitle: 'R 序 + 家長照片 A5', ready: true },
+    { key: 'receipt-backfill', title: 'Receipt Backfill', subtitle: 'OCR 配對收款截圖', ready: true },
+  ],
+};
+
+const DEFAULT_MENU = {
+  account: 'transactions',
+  admin: 'billing',
+};
 
 const pickField = (row, camelKey, snakeKey) => row?.[camelKey] ?? row?.[snakeKey] ?? '';
 
@@ -36,6 +75,7 @@ function App() {
   const [dataLoading, setDataLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [topSection, setTopSection] = useState('account');
   const [activeMenu, setActiveMenu] = useState('transactions');
   const [query, setQuery] = useState('');
   const [selectedAccount, setSelectedAccount] = useState(null);
@@ -46,6 +86,38 @@ function App() {
   const [savingId, setSavingId] = useState(null);
 
   const isLoggedIn = Boolean(auth.token);
+
+  // Sync UI with axios interceptor logout (401) and multi-tab logouts.
+  useEffect(() => {
+    const onForcedLogout = () => {
+      setAuth({ token: '', username: '', role: '' });
+    };
+    const onStorage = (e) => {
+      if (e?.key === 'authToken' || e?.key === 'token') {
+        const token = localStorage.getItem('authToken') || localStorage.getItem('token') || '';
+        if (!token) onForcedLogout();
+      }
+    };
+    window.addEventListener('auth:logout', onForcedLogout);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('auth:logout', onForcedLogout);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
+  // If user logs out (token removed) while on a deep page, force UI back to login cleanly.
+  useEffect(() => {
+    if (!isLoggedIn) {
+      setTopSection('account');
+      setActiveMenu('transactions');
+      setSelectedAccount(null);
+      setAccountTransactions([]);
+      setEditingId(null);
+      setError('');
+      setNotice('');
+    }
+  }, [isLoggedIn]);
 
   const filteredAccounts = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -142,7 +214,8 @@ function App() {
     setForm({ username: '', password: '' });
     setQuery('');
     setEditingId(null);
-    setActiveMenu('accounts');
+    setTopSection('account');
+    setActiveMenu('transactions');
     setSelectedAccount(null);
     setAccountTransactions([]);
   };
@@ -383,21 +456,63 @@ function App() {
     </section>
   );
 
-  const renderComingSoon = (title, subtitle) => (
+  const renderComingSoon = (title, subtitle, extra) => (
     <section className="card coming-soon">
       <h2>{title}</h2>
       <p>{subtitle}</p>
-      <p>This module shell is ready. Next step is implementing the full workflow and APIs.</p>
+      <p>{extra || 'This module will be migrated from the legacy ark admin. Coming soon.'}</p>
     </section>
   );
+
+  const switchTopSection = (sectionKey) => {
+    setTopSection(sectionKey);
+    setActiveMenu(DEFAULT_MENU[sectionKey] || MENU_BY_SECTION[sectionKey][0]?.key);
+    setError('');
+    setNotice('');
+  };
+
+  const sectionItems = MENU_BY_SECTION[topSection] || [];
+
+  const renderActivePage = () => {
+    switch (activeMenu) {
+      case 'accounts':
+        return renderAccountsModule();
+      case 'transactions':
+        return <TransactionsPage />;
+      case 'reports':
+        return <ReportsPage />;
+      case 'income':
+        return <IncomePage />;
+      case 'billing':
+        return <BillingPage />;
+      case 'send-invoices':
+        return <SendInvoicesPage />;
+      case 'students':
+        return <StudentsPage />;
+      case 'classes':
+        return <ClassesPage />;
+      case 'timetable':
+        return renderComingSoon('Timetable', '時間表', 'Replaces ark → timetable view.');
+      case 'payments':
+        return <PaymentsPage />;
+      case 'payment-print':
+        return <PaymentPrintPage />;
+      case 'receipt-backfill':
+        return <ReceiptBackfillPage />;
+      default:
+        return null;
+    }
+  };
+
+  const activeSectionMeta = TOP_SECTIONS.find((s) => s.key === topSection);
 
   return (
     <div className="demo-shell">
       <header className="demo-header">
         <div className="brand-block">
-          <span className="brand-kicker">ALPHA FINANCE SUITE</span>
-          <h1>Alpha Account System</h1>
-          <p>Login with existing user to view live accounts and transaction data.</p>
+          <span className="brand-kicker">ARK EDUCATION SUITE</span>
+          <h1>Account System & Admin</h1>
+          <p>Accounting ledger and school administration in one app.</p>
         </div>
         <div className="header-actions">
           {isLoggedIn && (
@@ -444,26 +559,45 @@ function App() {
         </section>
       ) : (
         <main className="demo-main">
-          <section className="card top-canvas">
-            <h2>Menu / 功能</h2>
+          <section className="card top-canvas nav-canvas">
+            <div className="top-section-tabs">
+              {TOP_SECTIONS.map((section) => (
+                <button
+                  key={section.key}
+                  type="button"
+                  className={`top-section-tab ${topSection === section.key ? 'active' : ''}`}
+                  onClick={() => switchTopSection(section.key)}
+                >
+                  <strong>{section.title}</strong>
+                  <span>{section.subtitle}</span>
+                </button>
+              ))}
+            </div>
+            {activeSectionMeta && (
+              <p className="section-desc">{activeSectionMeta.description}</p>
+            )}
+            <h2 className="submenu-heading">
+              {topSection === 'account' ? 'Accounting modules' : 'Admin modules'}
+            </h2>
             <div className="menu-grid">
-              {MENU_ITEMS.map((item) => (
+              {sectionItems.map((item) => (
                 <button
                   key={item.key}
-                  className={`menu-btn ${activeMenu === item.key ? 'active' : ''}`}
+                  type="button"
+                  className={`menu-btn ${activeMenu === item.key ? 'active' : ''} ${item.ready === false ? 'menu-btn-soon' : ''}`}
                   onClick={() => setActiveMenu(item.key)}
                 >
-                  <strong>{item.title}</strong>
+                  <strong>
+                    {item.title}
+                    {item.ready === false && <em className="soon-badge"> soon</em>}
+                  </strong>
                   <span>{item.subtitle}</span>
                 </button>
               ))}
             </div>
           </section>
 
-          {activeMenu === 'accounts' && renderAccountsModule()}
-          {activeMenu === 'transactions' && <TransactionsPage />}
-          {activeMenu === 'reports' && <ReportsPage />}
-          {activeMenu === 'income' && <IncomePage />}
+          {renderActivePage()}
         </main>
       )}
     </div>
