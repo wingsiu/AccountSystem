@@ -7,6 +7,11 @@ import ReportsPage from './pages/reports/reports';
 import IncomePage from './pages/income/income';
 import BillingPage from './pages/billing/billing';
 import StudentsPage from './pages/students/students';
+import ClassesPage from './pages/classes/classes';
+import SendInvoicesPage from './pages/send-invoices/send-invoices';
+import PaymentsPage from './pages/payments/payments';
+import PaymentPrintPage from './pages/payment-print/payment-print';
+import ReceiptBackfillPage from './pages/receipt-backfill/receipt-backfill';
 
 const TOP_SECTIONS = [
   {
@@ -32,10 +37,13 @@ const MENU_BY_SECTION = {
   ],
   admin: [
     { key: 'billing', title: 'Student Billing', subtitle: '學費發票 — 批量預覽與建立', ready: true },
+    { key: 'send-invoices', title: 'Send Invoices', subtitle: 'WhatsApp 發送學費發票', ready: true },
     { key: 'students', title: 'Students', subtitle: '學生資料、WhatsApp 通訊錄', ready: true },
-    { key: 'classes', title: 'Classes & Lessons', subtitle: '班級、課堂 (ark)', ready: false },
+    { key: 'classes', title: 'Classes & Lessons', subtitle: '班級、課堂 (ark)', ready: true },
     { key: 'timetable', title: 'Timetable', subtitle: '時間表 (ark)', ready: false },
-    { key: 'payments', title: 'Payments', subtitle: '收款狀態、支票 (ark)', ready: false },
+    { key: 'payments', title: 'Payments', subtitle: '收款狀態、支票 (ark)', ready: true },
+    { key: 'payment-print', title: 'Print receipts', subtitle: 'R 序 + 家長照片 A5', ready: true },
+    { key: 'receipt-backfill', title: 'Receipt Backfill', subtitle: 'OCR 配對收款截圖', ready: true },
   ],
 };
 
@@ -78,6 +86,38 @@ function App() {
   const [savingId, setSavingId] = useState(null);
 
   const isLoggedIn = Boolean(auth.token);
+
+  // Sync UI with axios interceptor logout (401) and multi-tab logouts.
+  useEffect(() => {
+    const onForcedLogout = () => {
+      setAuth({ token: '', username: '', role: '' });
+    };
+    const onStorage = (e) => {
+      if (e?.key === 'authToken' || e?.key === 'token') {
+        const token = localStorage.getItem('authToken') || localStorage.getItem('token') || '';
+        if (!token) onForcedLogout();
+      }
+    };
+    window.addEventListener('auth:logout', onForcedLogout);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('auth:logout', onForcedLogout);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
+  // If user logs out (token removed) while on a deep page, force UI back to login cleanly.
+  useEffect(() => {
+    if (!isLoggedIn) {
+      setTopSection('account');
+      setActiveMenu('transactions');
+      setSelectedAccount(null);
+      setAccountTransactions([]);
+      setEditingId(null);
+      setError('');
+      setNotice('');
+    }
+  }, [isLoggedIn]);
 
   const filteredAccounts = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -445,14 +485,20 @@ function App() {
         return <IncomePage />;
       case 'billing':
         return <BillingPage />;
+      case 'send-invoices':
+        return <SendInvoicesPage />;
       case 'students':
         return <StudentsPage />;
       case 'classes':
-        return renderComingSoon('Classes & Lessons', '班級與課堂', 'Replaces ark → class details, add lessons.');
+        return <ClassesPage />;
       case 'timetable':
         return renderComingSoon('Timetable', '時間表', 'Replaces ark → timetable view.');
       case 'payments':
-        return renderComingSoon('Payments', '收款管理', 'Replaces ark → Payments page.');
+        return <PaymentsPage />;
+      case 'payment-print':
+        return <PaymentPrintPage />;
+      case 'receipt-backfill':
+        return <ReceiptBackfillPage />;
       default:
         return null;
     }

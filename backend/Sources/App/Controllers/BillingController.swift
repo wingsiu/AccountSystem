@@ -122,11 +122,13 @@ struct BillingController {
         var transactionId: Int
         var lessonCount: Int
         var net: Int?
+        var invoiceSentAt: String?
         enum CodingKeys: String, CodingKey {
             case studentId = "student_id"
             case transactionId = "transaction_id"
             case lessonCount = "lesson_count"
             case net
+            case invoiceSentAt = "invoice_sent_at"
         }
     }
 
@@ -143,22 +145,23 @@ struct BillingController {
 
     // MARK: - Raw rows
 
-    private struct LessonRow: Decodable {
-        var lessonStuId: Int
-        var studentId: Int
-        var studentName: String
+    /// All fields as strings — MySQLNIO on this NAS desyncs on mixed DECIMAL/FLOAT/BOOL decode.
+    private struct LessonStringRow: Decodable {
+        var lessonStuId: String?
+        var studentId: String?
+        var studentName: String?
         var chiName: String?
         var telS: String?
         var telP: String?
-        var classCode: String
+        var classCode: String?
         var teacher: String?
-        var lessonDate: String
+        var lessonDate: String?
         var startTime: String?
         var endTime: String?
         var room: String?
-        var price: Double
+        var price: String?
         var subjectCode: String?
-        var onAnchorDate: Bool?
+        var onAnchorDate: String?
         enum CodingKeys: String, CodingKey {
             case lessonStuId = "lesson_stu_id"
             case studentId = "student_id"
@@ -176,12 +179,58 @@ struct BillingController {
             case subjectCode = "subject_code"
             case onAnchorDate = "on_anchor_date"
         }
+
+        func toLessonRow() -> LessonRow? {
+            guard let lessonStuId = Int(lessonStuId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""),
+                  let studentId = Int(studentId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+            else { return nil }
+            let priceText = (price ?? "0")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: ",", with: "")
+            let priceValue = Double(priceText) ?? 0
+            let anchor = (onAnchorDate ?? "0").trimmingCharacters(in: .whitespacesAndNewlines)
+            return LessonRow(
+                lessonStuId: lessonStuId,
+                studentId: studentId,
+                studentName: (studentName ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                chiName: chiName,
+                telS: telS,
+                telP: telP,
+                classCode: classCode,
+                teacher: teacher,
+                lessonDate: lessonDate,
+                startTime: startTime,
+                endTime: endTime,
+                room: room,
+                price: priceValue,
+                subjectCode: subjectCode,
+                onAnchorDate: (Int(anchor) ?? 0) != 0
+            )
+        }
     }
 
-    private struct DiscountRow: Decodable {
-        var subjectCount: Int?
+    private struct LessonRow {
+        var lessonStuId: Int
+        var studentId: Int
+        var studentName: String
+        var chiName: String?
+        var telS: String?
+        var telP: String?
+        var classCode: String?
+        var teacher: String?
+        var lessonDate: String?
+        var startTime: String?
+        var endTime: String?
+        var room: String?
+        var price: Double
+        var subjectCode: String?
+        var onAnchorDate: Bool
+    }
+
+    private struct DiscountStringRow: Decodable {
+        var subjectCount: String?
         var des: String?
-        var discount: Double?
+        var discount: String?
         enum CodingKeys: String, CodingKey {
             case subjectCount = "subject_count"
             case des
@@ -214,7 +263,7 @@ struct BillingController {
         let studentIds = try await studentIdsWithUnbilledOnAnchor(anchorDate: anchorDate, db: db)
         let rows = try await fetchAllUnbilledLessons(forStudentIds: studentIds, anchorDate: anchorDate, db: db)
         let tiers = try await fetchDiscountTiers(db: db)
-        let students = try await buildPreviewStudents(from: rows, anchorDate: anchorDate, db: db)
+        let students = buildPreviewStudents(from: rows, anchorDate: anchorDate, tiers: tiers)
 
         let lessonCount = students.reduce(0) { $0 + $1.lessons.count }
         let totalNet = students.reduce(0) { $0 + $1.net }
@@ -243,27 +292,42 @@ struct BillingController {
         }
 
         let createdAt = Self.hkTodayString()
+        let validatedByStudent = try await validateAllLessonStuIds(items: body.items, db: db)
         var created: [ConfirmCreatedInvoice] = []
+        var newTransactionIds: [Int] = []
 
         for item in body.items {
-            guard !item.lessonStuIds.isEmpty else { continue }
+            guard let lessonIds = validatedByStudent[item.studentId], !lessonIds.isEmpty else { continue }
 
             let txId = try await createInvoice(
                 db: db,
                 studentId: item.studentId,
                 createdAt: createdAt,
-                lessonStuIds: item.lessonStuIds
+                lessonStuIds: lessonIds
             )
-
-            let totals = try await fetchTransactionTotals(transactionId: txId, db: db)
-            let net = totals.net.map { Int(ceil($0)) }
-
+            newTransactionIds.append(txId)
             created.append(ConfirmCreatedInvoice(
                 studentId: item.studentId,
                 transactionId: txId,
-                lessonCount: item.lessonStuIds.count,
-                net: net
+                lessonCount: lessonIds.count,
+                net: nil,
+                invoiceSentAt: nil
             ))
+        }
+
+        if !newTransactionIds.isEmpty {
+            try await batchApplyTotals(transactionIds: newTransactionIds, db: db)
+            let totalsById = try await fetchTransactionTotalsMap(transactionIds: newTransactionIds, db: db)
+            created = created.map { row in
+                let net = totalsById[row.transactionId]?.net.map { Int(ceil($0)) }
+                return ConfirmCreatedInvoice(
+                    studentId: row.studentId,
+                    transactionId: row.transactionId,
+                    lessonCount: row.lessonCount,
+                    net: net,
+                    invoiceSentAt: row.invoiceSentAt
+                )
+            }
         }
 
         return ConfirmResponse(
@@ -329,8 +393,9 @@ struct BillingController {
             SELECT DISTINCT ls.student_id AS student_id
             FROM lesson_students ls
             JOIN lessons l ON ls.lesson_id = l.id
+            LEFT JOIN transaction_lesson tl ON tl.lesson_stu_id = ls.id
             WHERE DATE(l.date) = '\(anchorDate)'
-              AND ls.id NOT IN (SELECT lesson_stu_id FROM transaction_lesson)
+              AND tl.lesson_stu_id IS NULL
             ORDER BY ls.student_id
             """
         struct IdRow: Decodable {
@@ -348,45 +413,82 @@ struct BillingController {
         db: SQLDatabase
     ) async throws -> [LessonRow] {
         guard !studentIds.isEmpty else { return [] }
+        // Chunk to keep result sets small and avoid MySQL protocol desync on huge batches.
+        var all: [LessonRow] = []
+        let chunkSize = 50
+        var start = studentIds.startIndex
+        while start < studentIds.endIndex {
+            let end = studentIds.index(start, offsetBy: chunkSize, limitedBy: studentIds.endIndex) ?? studentIds.endIndex
+            let chunk = Array(studentIds[start..<end])
+            all.append(contentsOf: try await fetchUnbilledLessonChunk(studentIds: chunk, anchorDate: anchorDate, db: db))
+            start = end
+        }
+        return all
+    }
+
+    private func fetchUnbilledLessonChunk(
+        studentIds: [Int],
+        anchorDate: String,
+        db: SQLDatabase
+    ) async throws -> [LessonRow] {
         let idList = studentIds.map(String.init).joined(separator: ",")
+        // Force every column to CHAR so MySQLNIO never hits FLOAT/DECIMAL/BOOL wire types.
         let sql = """
             SELECT
-              ls.id AS lesson_stu_id,
-              ls.student_id,
-              us.student_name,
-              us.chi_name,
-              us.tel_s,
-              us.tel_p,
-              c.class_code,
-              ut.name AS teacher,
+              CAST(ls.id AS CHAR) AS lesson_stu_id,
+              CAST(ls.student_id AS CHAR) AS student_id,
+              CAST(IFNULL(us.student_name, '') AS CHAR) AS student_name,
+              CAST(us.chi_name AS CHAR) AS chi_name,
+              CAST(us.tel_s AS CHAR) AS tel_s,
+              CAST(us.tel_p AS CHAR) AS tel_p,
+              CAST(c.class_code AS CHAR) AS class_code,
+              CAST(ut.name AS CHAR) AS teacher,
               DATE_FORMAT(l.date, '%Y-%m-%d') AS lesson_date,
               TIME_FORMAT(l.start_time, '%H:%i') AS start_time,
               TIME_FORMAT(l.end_time, '%H:%i') AS end_time,
               CAST(l.room_id AS CHAR) AS room,
-              CAST(l.unit_price AS DECIMAL(10,2)) AS price,
+              CAST(FORMAT(COALESCE(l.unit_price, 0), 2) AS CHAR) AS price,
               CAST(c.subject_code AS CHAR) AS subject_code,
-              (DATE(l.date) = '\(anchorDate)') AS on_anchor_date
+              CAST(CASE WHEN DATE(l.date) = '\(anchorDate)' THEN 1 ELSE 0 END AS CHAR) AS on_anchor_date
             FROM lesson_students ls
             JOIN lessons l ON ls.lesson_id = l.id
             JOIN classes c ON l.class_id = c.id
             LEFT JOIN user_teachers ut ON l.teacher_id = ut.id
             JOIN user_students us ON ls.student_id = us.id
+            LEFT JOIN transaction_lesson tl ON tl.lesson_stu_id = ls.id
             WHERE ls.student_id IN (\(idList))
-              AND ls.id NOT IN (SELECT lesson_stu_id FROM transaction_lesson)
+              AND tl.lesson_stu_id IS NULL
             ORDER BY us.student_name, l.date, l.start_time, c.class_code
             """
-        return try await db.raw(SQLQueryString(sql)).all(decoding: LessonRow.self)
+        do {
+            let raw = try await db.raw(SQLQueryString(sql)).all(decoding: LessonStringRow.self)
+            return raw.compactMap { $0.toLessonRow() }
+        } catch {
+            throw Abort(
+                .internalServerError,
+                reason: "Billing lesson query failed for students [\(idList)]: \(error)"
+            )
+        }
     }
 
     private func fetchDiscountTiers(db: SQLDatabase) async throws -> [DiscountTier] {
         let sql = """
-            SELECT subject_count, des, CAST(discount AS DECIMAL(4,2)) AS discount
+            SELECT
+              CAST(subject_count AS CHAR) AS subject_count,
+              CAST(des AS CHAR) AS des,
+              CAST(FORMAT(discount, 4) AS CHAR) AS discount
             FROM discounts
             ORDER BY subject_count
             """
-        let rows = try await db.raw(SQLQueryString(sql)).all(decoding: DiscountRow.self)
+        let rows = try await db.raw(SQLQueryString(sql)).all(decoding: DiscountStringRow.self)
         return rows.compactMap { row in
-            guard let count = row.subjectCount, let rate = row.discount else { return nil }
+            guard let count = Int(row.subjectCount?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "") else {
+                return nil
+            }
+            let rateText = (row.discount ?? "1")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: ",", with: "")
+            let rate = Double(rateText) ?? 1
             return DiscountTier(subjectCount: count, des: row.des, discount: rate)
         }
     }
@@ -394,8 +496,8 @@ struct BillingController {
     private func buildPreviewStudents(
         from rows: [LessonRow],
         anchorDate: String,
-        db: SQLDatabase
-    ) async throws -> [PreviewStudent] {
+        tiers: [DiscountTier]
+    ) -> [PreviewStudent] {
         let grouped = Dictionary(grouping: rows, by: \.studentId)
         var result: [PreviewStudent] = []
 
@@ -405,23 +507,21 @@ struct BillingController {
             let subjectCodes = Set(lessons.compactMap(\.subjectCode).filter { !$0.isEmpty })
             let subjectCount = subjectCodes.count
             let original = lessons.reduce(0.0) { $0 + $1.price }
-            let discountInfo = try await discountForSubjectCount(subjectCount, db: db)
-            let rate = discountInfo?.discount ?? 1.0
-            let des = discountInfo?.des ?? "—"
+            let (des, rate) = lookupDiscount(subjectCount: subjectCount, tiers: tiers)
             let final = Int(ceil(original * rate))
 
             let previewLessons = lessons.map { row in
                 PreviewLesson(
                     lessonStuId: row.lessonStuId,
-                    classCode: row.classCode,
+                    classCode: row.classCode ?? "—",
                     teacher: row.teacher,
-                    lessonDate: row.lessonDate,
+                    lessonDate: row.lessonDate ?? "",
                     startTime: row.startTime,
                     endTime: row.endTime,
                     room: row.room,
                     price: row.price,
                     subjectCode: row.subjectCode,
-                    onAnchorDate: row.onAnchorDate ?? (row.lessonDate == anchorDate)
+                    onAnchorDate: row.onAnchorDate || row.lessonDate == anchorDate
                 )
             }
 
@@ -443,16 +543,51 @@ struct BillingController {
         return result
     }
 
-    private func discountForSubjectCount(_ subjectCount: Int, db: SQLDatabase) async throws -> DiscountRow? {
-        guard subjectCount > 0 else { return nil }
+    private func lookupDiscount(subjectCount: Int, tiers: [DiscountTier]) -> (String, Double) {
+        guard subjectCount > 0, !tiers.isEmpty else { return ("—", 1.0) }
+        if let exact = tiers.first(where: { $0.subjectCount == subjectCount }) {
+            return (exact.des ?? "—", exact.discount)
+        }
+        let below = tiers.filter { $0.subjectCount <= subjectCount }.sorted { $0.subjectCount > $1.subjectCount }
+        if let t = below.first {
+            return (t.des ?? "—", t.discount)
+        }
+        let first = tiers[0]
+        return (first.des ?? "—", first.discount)
+    }
+
+    /// One query validates all lesson_stu_ids for the batch (avoids per-student round trips).
+    private func validateAllLessonStuIds(
+        items: [ConfirmStudentItem],
+        db: SQLDatabase
+    ) async throws -> [Int: [Int]] {
+        let requested = Dictionary(uniqueKeysWithValues: items.map { ($0.studentId, Set($0.lessonStuIds)) })
+        let allIds = items.flatMap(\.lessonStuIds)
+        guard !allIds.isEmpty else { return [:] }
+
+        let idList = allIds.map(String.init).joined(separator: ",")
         let sql = """
-            SELECT des, CAST(discount AS DECIMAL(4,2)) AS discount
-            FROM discounts
-            WHERE subject_count = \(subjectCount)
-            LIMIT 1
+            SELECT ls.id AS lesson_stu_id, ls.student_id
+            FROM lesson_students ls
+            LEFT JOIN transaction_lesson tl ON tl.lesson_stu_id = ls.id
+            WHERE ls.id IN (\(idList))
+              AND tl.lesson_stu_id IS NULL
             """
-        let rows = try await db.raw(SQLQueryString(sql)).all(decoding: DiscountRow.self)
-        return rows.first
+        struct Row: Decodable {
+            var lessonStuId: Int
+            var studentId: Int
+            enum CodingKeys: String, CodingKey {
+                case lessonStuId = "lesson_stu_id"
+                case studentId = "student_id"
+            }
+        }
+        let rows = try await db.raw(SQLQueryString(sql)).all(decoding: Row.self)
+        var byStudent: [Int: [Int]] = [:]
+        for row in rows {
+            guard let allowed = requested[row.studentId], allowed.contains(row.lessonStuId) else { continue }
+            byStudent[row.studentId, default: []].append(row.lessonStuId)
+        }
+        return byStudent
     }
 
     private func createInvoice(
@@ -462,8 +597,8 @@ struct BillingController {
         lessonStuIds: [Int]
     ) async throws -> Int {
         let insertTx = """
-            INSERT INTO transactions (created_at, student_id)
-            VALUES ('\(createdAt)', \(studentId))
+            INSERT INTO transactions (created_at, student_id, invoice_sent_at)
+            VALUES ('\(createdAt)', \(studentId), NULL)
             """
         try await db.raw(SQLQueryString(insertTx)).run()
 
@@ -472,71 +607,63 @@ struct BillingController {
             throw Abort(.internalServerError, reason: "Failed to obtain new transaction id")
         }
 
-        let validated = try await validateLessonStuIds(
-            lessonStuIds: lessonStuIds,
-            studentId: studentId,
-            db: db
-        )
-        guard !validated.isEmpty else {
+        guard !lessonStuIds.isEmpty else {
             throw Abort(.badRequest, reason: "No valid unbilled lessons for student \(studentId)")
         }
 
-        let values = validated.map { "(\(txId),\($0))" }.joined(separator: ",")
+        let values = lessonStuIds.map { "(\(txId),\($0))" }.joined(separator: ",")
         let insertLinks = """
             INSERT INTO transaction_lesson (transaction_id, lesson_stu_id)
             VALUES \(values)
             ON DUPLICATE KEY UPDATE transaction_id = VALUES(transaction_id)
             """
         try await db.raw(SQLQueryString(insertLinks)).run()
-
-        try await applyTotals(transactionId: txId, db: db)
         return txId
     }
 
-    private func validateLessonStuIds(
-        lessonStuIds: [Int],
-        studentId: Int,
-        db: SQLDatabase
-    ) async throws -> [Int] {
-        guard !lessonStuIds.isEmpty else { return [] }
-        let idList = lessonStuIds.map(String.init).joined(separator: ",")
-        let sql = """
-            SELECT ls.id AS lesson_stu_id
-            FROM lesson_students ls
-            WHERE ls.id IN (\(idList))
-              AND ls.student_id = \(studentId)
-              AND ls.id NOT IN (SELECT lesson_stu_id FROM transaction_lesson)
-            """
-        struct IdOnly: Decodable {
-            var lessonStuId: Int
-            enum CodingKeys: String, CodingKey {
-                case lessonStuId = "lesson_stu_id"
-            }
+    private struct TotalMapRow: Decodable {
+        var transactionId: Int
+        var originalPrice: Double?
+        var discount: String?
+        var finalPrice: Double?
+        var net: Double?
+        enum CodingKeys: String, CodingKey {
+            case transactionId = "transaction_id"
+            case originalPrice = "original_price"
+            case discount
+            case finalPrice = "final_price"
+            case net
         }
-        let rows = try await db.raw(SQLQueryString(sql)).all(decoding: IdOnly.self)
-        return rows.map(\.lessonStuId)
     }
 
-    private func fetchTransactionTotals(transactionId: Int, db: SQLDatabase) async throws -> TotalRow {
-        let sql = "SELECT * FROM view_transaction_total WHERE transaction_id = \(transactionId) LIMIT 1"
-        let rows = try await db.raw(SQLQueryString(sql)).all(decoding: TotalRow.self)
-        return rows.first ?? TotalRow(originalPrice: 0, discount: "0%", finalPrice: 0, net: 0)
-    }
-
-    private func applyTotals(transactionId: Int, db: SQLDatabase) async throws {
-        let row = try await fetchTransactionTotals(transactionId: transactionId, db: db)
-        let original = row.originalPrice ?? 0
-        let discount = row.discount ?? "0%"
-        let final = Int(ceil(row.finalPrice ?? 0))
-        let net = Int(ceil(row.net ?? 0))
-        let escapedDiscount = discount.replacingOccurrences(of: "'", with: "''")
+    private func fetchTransactionTotalsMap(
+        transactionIds: [Int],
+        db: SQLDatabase
+    ) async throws -> [Int: TotalMapRow] {
+        guard !transactionIds.isEmpty else { return [:] }
+        let idList = transactionIds.map(String.init).joined(separator: ",")
         let sql = """
-            UPDATE transactions
-            SET original_price = \(original),
-                discount = '\(escapedDiscount)',
-                final_price = \(final),
-                net = \(net)
-            WHERE id = \(transactionId)
+            SELECT transaction_id, original_price, discount, final_price, net
+            FROM view_transaction_total
+            WHERE transaction_id IN (\(idList))
+            """
+        let rows = try await db.raw(SQLQueryString(sql)).all(decoding: TotalMapRow.self)
+        return Dictionary(uniqueKeysWithValues: rows.map { ($0.transactionId, $0) })
+    }
+
+    /// Single JOIN update for all new invoices (was 2 queries × N students).
+    private func batchApplyTotals(transactionIds: [Int], db: SQLDatabase) async throws {
+        guard !transactionIds.isEmpty else { return }
+        let idList = transactionIds.map(String.init).joined(separator: ",")
+        let sql = """
+            UPDATE transactions t
+            INNER JOIN view_transaction_total v ON v.transaction_id = t.id
+            SET t.original_price = v.original_price,
+                t.discount = v.discount,
+                t.final_price = CEIL(v.final_price),
+                t.net = CEIL(v.net),
+                t.updated_at = NOW()
+            WHERE t.id IN (\(idList))
             """
         try await db.raw(SQLQueryString(sql)).run()
     }

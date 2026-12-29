@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Ark Admin</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionAttributes</key>
+		<dict>
+			<!-- Predicate, not the dictionary Image/File max-count keys.
+			     Default dictionary matching (version 1) hides the share row unless
+			     the extension handles EVERY type on the item. WhatsApp photo shares
+			     commonly register public.image plus public.plain-text / public.url.
+			     Show when any attachment is an image or file URL; ignore extra text. -->
+			<key>NSExtensionActivationRule</key>
+			<string>
+				SUBQUERY (
+					extensionItems,
+					$extensionItem,
+					SUBQUERY (
+						$extensionItem.attachments,
+						$attachment,
+						ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image"
+						OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.jpeg"
+						OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.png"
+						OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.heic"
+						OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.heif"
+						OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url"
+					).@count &gt;= 1
+				).@count &gt;= 1
+			</string>
+		</dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.share-services</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>$(PRODUCT_MODULE_NAME).ShareViewController</string>
+	</dict>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

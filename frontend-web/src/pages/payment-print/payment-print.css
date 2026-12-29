@@ -1,0 +1,400 @@
+.payment-print-workspace .pp-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: flex-end;
+  margin-bottom: 12px;
+}
+
+.payment-print-workspace .pp-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+.payment-print-workspace .pp-table-wrap {
+  overflow: auto;
+  max-height: calc(100vh - 280px);
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.payment-print-workspace .pp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.payment-print-workspace .pp-table th,
+.payment-print-workspace .pp-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.payment-print-workspace .pp-table thead th {
+  position: sticky;
+  top: 0;
+  background: #f8fafc;
+  z-index: 1;
+}
+
+.payment-print-workspace .pp-table tr.row-warn {
+  background: #fff7ed;
+}
+
+.payment-print-workspace .pp-table tr.row-clickable {
+  cursor: pointer;
+}
+
+.payment-print-workspace .pp-table tr.row-selected {
+  background: #dbeafe;
+}
+
+.payment-print-workspace .pp-table tr.row-selected.row-warn {
+  background: #bfdbfe;
+}
+
+.payment-print-workspace .pp-actions {
+  margin: 10px 0 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.payment-print-workspace .pp-btn {
+  padding: 5px 12px;
+  font-size: 0.85rem;
+  border: 1px solid #94a3b8;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.payment-print-workspace .pp-btn:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+
+.payment-print-workspace .pp-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.payment-print-workspace .pp-btn.primary {
+  background: #0f172a;
+  color: #fff;
+  border-color: #0f172a;
+}
+
+.payment-print-workspace .pp-btn.primary:hover:not(:disabled) {
+  background: #1e293b;
+}
+
+.pp-modal-bar .pp-reverse-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: #e2e8f0;
+  cursor: pointer;
+  user-select: none;
+  margin-right: 4px;
+}
+
+.pp-modal-bar .pp-print-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: #e2e8f0;
+  user-select: none;
+}
+
+.pp-modal-bar .pp-print-opt select {
+  font-size: 0.85rem;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid #64748b;
+  background: #fff;
+  color: #0f172a;
+}
+
+.pp-modal-bar .pp-reverse-check input {
+  margin: 0;
+}
+
+/* Preview matches print color mode */
+.pp-grayscale-preview .a5l-sheet {
+  filter: grayscale(100%);
+}
+
+/* —— Modal preview (same window) —— */
+.pp-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  padding: 16px;
+}
+
+.pp-modal {
+  width: min(980px, 100%);
+  max-height: 100%;
+  background: #e8e8e8;
+  border-radius: 10px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.pp-modal-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #0f172a;
+  color: #fff;
+}
+
+.pp-modal-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pp-modal-title-wrap strong {
+  font-size: 0.95rem;
+}
+
+.pp-modal-status {
+  font-size: 0.8rem;
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.pp-modal-status.is-error {
+  color: #fca5a5;
+}
+
+.pp-modal-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.pp-modal-bar .pp-btn {
+  background: #fff;
+  color: #0f172a;
+}
+
+.pp-modal-bar .pp-btn.primary {
+  background: #38bdf8;
+  border-color: #38bdf8;
+  color: #0f172a;
+}
+
+.pp-modal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+/* A5 landscape sheet (210 × 148 mm) — fixed for print; scales down in preview only */
+.a5l-sheet {
+  width: min(210mm, 100%);
+  aspect-ratio: 210 / 148;
+  height: auto;
+  min-height: 0;
+  box-sizing: border-box;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.photo-sheet .ref-stamp {
+  position: absolute;
+  top: 4mm;
+  right: 5mm;
+  z-index: 2;
+  font-weight: 700;
+  font-size: 13pt;
+  line-height: 1.15;
+  text-align: right;
+  color: #000;
+  background: rgba(255, 255, 255, 0.85);
+  padding: 1.5mm 2.5mm;
+  border-radius: 1mm;
+  max-width: 70%;
+  word-break: break-word;
+}
+
+.photo-stage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fafafa;
+  overflow: hidden;
+}
+
+.photo-rot-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.photo-img {
+  max-width: 94%;
+  max-height: 94%;
+  object-fit: contain;
+}
+
+.photo-pdf {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.sheet-toolbar {
+  position: absolute;
+  left: 4mm;
+  bottom: 4mm;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(15, 23, 42, 0.85);
+  color: #fff;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 0.8rem;
+}
+
+.sheet-toolbar button {
+  cursor: pointer;
+  border: 0;
+  border-radius: 3px;
+  padding: 3px 8px;
+  font-weight: 600;
+  background: #fff;
+  color: #0f172a;
+}
+
+.sheet-toolbar .rot-label {
+  opacity: 0.9;
+}
+
+.invoice-sheet {
+  display: block;
+  overflow: hidden;
+}
+
+.invoice-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 2;
+  padding: 4px 8px;
+  font-size: 0.78rem;
+  background: rgba(241, 245, 249, 0.95);
+  border-bottom: 1px solid #e2e8f0;
+  pointer-events: none;
+}
+
+/* Fit PDF to A5 sheet — no inner scroll; modal body scrolls instead */
+.invoice-embed {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.page-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  color: #64748b;
+  font-size: 0.95rem;
+  background: #f8fafc;
+}
+
+.error-sheet {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12mm;
+  color: #64748b;
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  .pp-modal-backdrop,
+  .pp-modal-backdrop * {
+    visibility: visible !important;
+  }
+  .pp-modal-backdrop {
+    position: static !important;
+    background: none !important;
+    padding: 0 !important;
+  }
+  .pp-modal {
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    width: 100% !important;
+    max-height: none !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .pp-modal-body {
+    padding: 0 !important;
+    gap: 0 !important;
+    overflow: visible !important;
+  }
+  .a5l-sheet {
+    box-shadow: none !important;
+    width: 210mm !important;
+    height: 148mm !important;
+    page-break-after: always;
+    break-after: page;
+  }
+  .a5l-sheet:last-child {
+    page-break-after: auto;
+  }
+  @page {
+    size: A5 landscape;
+    margin: 0;
+  }
+}

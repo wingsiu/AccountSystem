@@ -20,6 +20,8 @@ export const clearAuthToken = () => {
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
+  // Prevent infinite spinners when backend/proxy hangs.
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -39,6 +41,12 @@ apiClient.interceptors.response.use(
   (error) => {
     if (error?.response?.status === 401) {
       clearAuthToken();
+      // Tell the React app to return to the login screen immediately.
+      try {
+        window.dispatchEvent(new Event('auth:logout'));
+      } catch {
+        /* ignore */
+      }
     }
     return Promise.reject(error);
   }

@@ -3,6 +3,8 @@ import SQLKit
 import Vapor
 
 struct StudentsController {
+    private static let hkTimeZone = TimeZone(identifier: "Asia/Hong_Kong")!
+
     // MARK: - Response types
 
     struct StudentRow: Content {
@@ -81,6 +83,31 @@ struct StudentsController {
         var students: [StudentRow]
     }
 
+    struct CreateStudentRequest: Content {
+        var studentName: String
+        var chiName: String?
+        var schoolCode: String?
+        var form: String?
+        var telS: String?
+        var telP: String?
+        var sex: String
+        var dob: String?
+        var whatsapp: String?
+        var whatsappName: String?
+        enum CodingKeys: String, CodingKey {
+            case studentName = "student_name"
+            case chiName = "chi_name"
+            case schoolCode = "school_code"
+            case form
+            case telS = "tel_s"
+            case telP = "tel_p"
+            case sex
+            case dob
+            case whatsapp
+            case whatsappName = "whatsapp_name"
+        }
+    }
+
     struct PhonePreviewRequest: Content {
         var source: String // "tel_p" | "tel_s"
         enum CodingKeys: String, CodingKey {
@@ -99,6 +126,19 @@ struct StudentsController {
             case normalized
             case waLink = "wa_link"
         }
+    }
+
+    struct SchoolItem: Content {
+        var schoolCode: String
+        var schoolName: String?
+        enum CodingKeys: String, CodingKey {
+            case schoolCode = "school_code"
+            case schoolName = "school_name"
+        }
+    }
+
+    struct SchoolListResponse: Content {
+        var schools: [SchoolItem]
     }
 
     private struct StudentRaw: Decodable {
@@ -131,8 +171,14 @@ struct StudentsController {
     // MARK: - Routes
 
     func list(req: Request) async throws -> StudentListResponse {
+        try await DatabaseConnectionRetry.run {
+            try await self.listStudents(req: req)
+        }
+    }
+
+    private func listStudents(req: Request) async throws -> StudentListResponse {
         let db = try sqlDB(for: req)
-        let filter = req.query[String.self, at: "filter"] ?? "all" // all | missing | has | billing_queue
+        let filter = req.query[String.self, at: "filter"] ?? "all" // all | missing | has | billing_queue | unpaid_invoice
         let search = req.query[String.self, at: "search"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let anchorDate = req.query[String.self, at: "anchor_date"]
 
@@ -142,6 +188,18 @@ struct StudentsController {
             whereClause += " AND (us.whatsapp IS NULL OR TRIM(us.whatsapp) = '')"
         case "has":
             whereClause += " AND us.whatsapp IS NOT NULL AND TRIM(us.whatsapp) <> ''"
+        case "unpaid_invoice":
+            let invoiceYear = Self.resolveInvoiceYear(req: req)
+            whereClause += """
+                 AND (us.whatsapp IS NULL OR TRIM(us.whatsapp) = '')
+                 AND us.id IN (
+                  SELECT DISTINCT t.student_id
+                  FROM transactions t
+                  WHERE t.pay_status = 0
+                    AND DATE(t.created_at) >= '\(invoiceYear)-01-01'
+                    AND DATE(t.created_at) < '\(invoiceYear + 1)-01-01'
+                )
+                """
         case "billing_queue":
             if let anchorDate, !anchorDate.isEmpty {
                 _ = try validateDateString(anchorDate)
@@ -176,6 +234,7 @@ struct StudentsController {
                   OR CAST(us.id AS CHAR) LIKE '%\(escaped)%'
                   OR us.tel_p LIKE '%\(escaped)%'
                   OR us.tel_s LIKE '%\(escaped)%'
+                  OR us.school_code LIKE '%\(escaped)%'
                 )
                 """
         }
@@ -227,6 +286,12 @@ struct StudentsController {
     }
 
     func update(req: Request) async throws -> StudentRow {
+        try await DatabaseConnectionRetry.run {
+            try await self.updateStudent(req: req)
+        }
+    }
+
+    private func updateStudent(req: Request) async throws -> StudentRow {
         let db = try sqlDB(for: req)
         guard let id = req.parameters.get("id", as: Int.self) else {
             throw Abort(.badRequest, reason: "Invalid student id")
@@ -237,6 +302,12 @@ struct StudentsController {
     }
 
     func batchUpdate(req: Request) async throws -> BatchUpdateResponse {
+        try await DatabaseConnectionRetry.run {
+            try await self.batchUpdateStudents(req: req)
+        }
+    }
+
+    private func batchUpdateStudents(req: Request) async throws -> BatchUpdateResponse {
         let db = try sqlDB(for: req)
         let body = try req.content.decode(BatchUpdateRequest.self)
         guard !body.students.isEmpty else {
@@ -280,6 +351,129 @@ struct StudentsController {
             )
         }
         return BatchUpdateResponse(updated: students.count, students: students)
+    }
+
+    func create(req: Request) async throws -> StudentRow {
+        try await DatabaseConnectionRetry.run {
+            try await self.createStudent(req: req)
+        }
+    }
+
+    private func createStudent(req: Request) async throws -> StudentRow {
+        let db = try sqlDB(for: req)
+        let body = try req.content.decode(CreateStudentRequest.self)
+
+        let name = body.studentName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            throw Abort(.badRequest, reason: "student_name is required")
+        }
+
+        let sex = body.sex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard sex == "M" || sex == "F" else {
+            throw Abort(.badRequest, reason: "sex must be 'M' or 'F'")
+        }
+
+        let chiName = body.chiName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let schoolCode = body.schoolCode?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let form = body.form?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let telS = body.telS?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let telP = body.telP?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let dob = body.dob?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var wa = body.whatsapp?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let normalized = Self.normalizeHKPhone(wa) {
+            wa = normalized
+        }
+        let waNameBody = body.whatsappName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let waName: String?
+        if let waNameBody, !waNameBody.isEmpty {
+            waName = waNameBody
+        } else if let wa, !wa.isEmpty {
+            waName = name
+        } else {
+            waName = nil
+        }
+
+        let escName = name.replacingOccurrences(of: "'", with: "''")
+        let escNameParts: [(String, String)] = [
+            ("student_name", "'\(escName)'"),
+            ("sex", "'\(sex)'"),
+            ("status", "1"),
+            ("chi_name", Self.sqlValue(chiName)),
+            ("school_code", Self.sqlValue(schoolCode)),
+            ("form", Self.sqlValue(form)),
+            ("tel_s", Self.sqlValue(telS)),
+            ("tel_p", Self.sqlValue(telP)),
+            ("dob", Self.sqlValue(dob)),
+            ("whatsapp", Self.sqlValue(wa)),
+            ("whatsapp_name", Self.sqlValue(waName)),
+        ]
+
+        let columns = escNameParts.map(\.0).joined(separator: ", ")
+        let values = escNameParts.map(\.1).joined(separator: ", ")
+
+        let insertSQL = """
+            INSERT INTO user_students (\(columns))
+            VALUES (\(values))
+            """
+        try await db.raw(SQLQueryString(insertSQL)).run()
+
+        struct InsertIdRow: Decodable { var id: Int }
+        let idRows = try await db.raw(SQLQueryString("SELECT LAST_INSERT_ID() AS id")).all(decoding: InsertIdRow.self)
+        guard let newId = idRows.first?.id else {
+            throw Abort(.internalServerError, reason: "Failed to obtain new student id")
+        }
+
+        return try await fetchStudent(db: db, id: newId)
+    }
+
+    private static func sqlValue(_ s: String?) -> String {
+        guard let s, !s.isEmpty else { return "NULL" }
+        let escaped = s.replacingOccurrences(of: "'", with: "''")
+        return "'\(escaped)'"
+    }
+
+    func schools(req: Request) async throws -> SchoolListResponse {
+        let db = try sqlDB(for: req)
+        let search = req.query[String.self, at: "search"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        let searchSQL: String
+        if !search.isEmpty {
+            let escaped = search.replacingOccurrences(of: "'", with: "''")
+            searchSQL = "WHERE src.school_code LIKE '%\(escaped)%' OR src.school_name LIKE '%\(escaped)%'"
+        } else {
+            searchSQL = ""
+        }
+
+        // Merge canonical schools table with codes seen on students.
+        let sql = """
+            SELECT src.school_code, src.school_name
+            FROM (
+              SELECT sl.school_code, sl.school_name
+              FROM schools sl
+              WHERE sl.school_code IS NOT NULL AND sl.school_code <> ''
+              UNION
+              SELECT us.school_code, sch.school_name
+              FROM user_students us
+              LEFT JOIN schools sch ON us.school_code = sch.school_code
+              WHERE us.school_code IS NOT NULL AND us.school_code <> ''
+            ) src
+            \(searchSQL)
+            ORDER BY src.school_code
+            LIMIT 200
+            """
+
+        struct SchoolRaw: Decodable {
+            var schoolCode: String
+            var schoolName: String?
+            enum CodingKeys: String, CodingKey {
+                case schoolCode = "school_code"
+                case schoolName = "school_name"
+            }
+        }
+
+        let rows = try await db.raw(SQLQueryString(sql)).all(decoding: SchoolRaw.self)
+        let items = rows.map { SchoolItem(schoolCode: $0.schoolCode, schoolName: $0.schoolName) }
+        return SchoolListResponse(schools: items)
     }
 
     func previewPhone(req: Request) async throws -> PhonePreviewResponse {
@@ -367,6 +561,23 @@ struct StudentsController {
             whatsappUpdatedAt: raw.whatsappUpdatedAt,
             status: raw.status
         )
+    }
+
+    private static func hkCalendar() -> Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = hkTimeZone
+        return cal
+    }
+
+    static func currentHKYear() -> Int {
+        hkCalendar().component(.year, from: Date())
+    }
+
+    static func resolveInvoiceYear(req: Request) -> Int {
+        if let year = req.query[Int.self, at: "invoice_year"], year >= 2000, year <= 2100 {
+            return year
+        }
+        return currentHKYear()
     }
 
     private func validateDateString(_ value: String) throws -> String {

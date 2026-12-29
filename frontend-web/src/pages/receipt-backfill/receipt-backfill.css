@@ -1,0 +1,118 @@
+.receipt-backfill .hint {
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+.receipt-backfill .hint code {
+  font-size: 0.8rem;
+}
+
+.receipt-backfill .backfill-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .receipt-backfill .backfill-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.receipt-backfill .backfill-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.receipt-backfill .file-name {
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+
+.receipt-backfill .backfill-img {
+  width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+  background: #0f172a;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+
+.receipt-backfill .student-search {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.receipt-backfill .student-search input[type='search'] {
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.receipt-backfill .search-hint {
+  font-size: 0.8rem;
+  color: #64748b;
+  margin: 0 0 8px;
+}
+
+.receipt-backfill .match-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  max-height: 360px;
+  overflow: auto;
+}
+
+.receipt-backfill .match-row {
+  display: flex;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  cursor: pointer;
+  background: #fff;
+}
+
+.receipt-backfill .match-row.on {
+  border-color: #3b82f6;
+  background: #eff6ff;
+}
+
+.receipt-backfill .backfill-match label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 0.85rem;
+}
+
+.receipt-backfill .check-row {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px !important;
+}
+
+.receipt-backfill .backfill-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.receipt-backfill pre {
+  white-space: pre-wrap;
+  font-size: 0.75rem;
+  background: #f8fafc;
+  padding: 8px;
+  border-radius: 6px;
+  max-height: 160px;
+  overflow: auto;
+}
