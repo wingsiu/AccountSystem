@@ -29,5 +29,6 @@ if [[ ! -f "$SOURCE_FILE" ]]; then
 fi
 
 cp "$SOURCE_FILE" "$ROOT_DIR/.env"
+cp "$SOURCE_FILE" "$ROOT_DIR/backend/.env"
 echo "Switched active env to: $TARGET"
-echo "Active file: $ROOT_DIR/.env"
+echo "Active file: $ROOT_DIR/.env (and backend/.env for swift run)"

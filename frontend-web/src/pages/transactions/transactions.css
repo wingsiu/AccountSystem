@@ -156,6 +156,9 @@
   vertical-align: middle;
 }
 .import-row-missing { background-color: #fff3cd; }
+.import-row-autosplit { background-color: #eff6ff; }
+.import-row-needspayee { background-color: #fff7ed; }
+.import-row-needspayee-panel td { border-top: none !important; }
 .import-td-date { white-space: nowrap; }
 .import-td-num { text-align: right; white-space: nowrap; }
 

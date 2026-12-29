@@ -31,9 +31,10 @@ export default function IncomePage() {
   const [editForm, setEditForm] = useState({});
   const [editSaving, setEditSaving] = useState(false);
 
-  // candidateMap: { [entryId]: { list, selected } }
+  // candidateMap: { [entryId]: { list, selected, payeeName, teachPayee } }
   const [candidateMap, setCandidateMap] = useState({});
   const [linkingId, setLinkingId] = useState(null);
+  const [teachPayeeDraft, setTeachPayeeDraft] = useState({}); // entryId → payee override
 
   const loadAllCandidates = useCallback(async () => {
     setCandidatesLoading(true);
@@ -111,24 +112,61 @@ export default function IncomePage() {
   const handleLink = async (entryId) => {
     const sel = candidateMap[entryId]?.selected;
     if (!sel) return;
+    const entry = entries.find((e) => e.id === entryId);
+    const bankPayee = entry?.acc_name || entry?.accName || '';
+    const override = (teachPayeeDraft[entryId] || '').trim();
     setLinkingId(entryId);
     setError('');
     try {
-      await incomeService.linkEntry(entryId, Number(sel));
-      setNotice(`Entry ${entryId} linked to transaction ${sel}.`);
-      // Remove this entry from candidateMap (it's now linked, bulk reload will skip it)
+      await incomeService.linkEntry(entryId, Number(sel), {
+        teachPayee: true,
+        payeeName: override || bankPayee || undefined,
+      });
+      const taught = override || bankPayee;
+      setNotice(
+        taught
+          ? `Entry ${entryId} linked to #${sel}. Payee fingerprint saved: ${taught}`
+          : `Entry ${entryId} linked to transaction ${sel}.`
+      );
       setCandidateMap((prev) => {
         const next = { ...prev };
         delete next[entryId];
         return next;
       });
+      setTeachPayeeDraft((prev) => {
+        const next = { ...prev };
+        delete next[entryId];
+        return next;
+      });
       await loadEntries();
-      // Refresh bulk candidates to remove newly-linked tx from other entries
       await loadAllCandidates();
     } catch (err) {
       setError(err?.response?.data?.reason || err?.message || 'Link failed');
     } finally {
       setLinkingId(null);
+    }
+  };
+
+  const handleTeachPayee = async (entry, txId) => {
+    const payee = window.prompt(
+      `Bank FPS / payee name to remember for invoice #${txId}?`,
+      entry.acc_name || entry.accName || ''
+    );
+    if (payee == null) return;
+    const name = String(payee).trim();
+    if (!name) {
+      setError('Payee name required');
+      return;
+    }
+    try {
+      await incomeService.learnPayee({
+        transaction_id: Number(txId),
+        payee_name: name,
+        bank_ref: entry.bank_ref || entry.bankRef || undefined,
+      });
+      setNotice(`Saved payee fingerprint “${name}” for invoice #${txId}`);
+    } catch (err) {
+      setError(err?.response?.data?.reason || err?.message || 'Teach payee failed');
     }
   };
 
@@ -279,6 +317,7 @@ export default function IncomePage() {
               <th>Date</th>
               <th>Amount</th>
               <th>Pay Method</th>
+              <th>Bank payee</th>
               <th>Remarks</th>
               <th>Ref No</th>
               <th>Status</th>
@@ -288,7 +327,7 @@ export default function IncomePage() {
           </thead>
           <tbody>
             {loading && (
-              <tr><td colSpan="8" style={{ textAlign: 'center' }}>Loading...</td></tr>
+              <tr><td colSpan="9" style={{ textAlign: 'center' }}>Loading...</td></tr>
             )}
             {!loading && filtered.length === 0 && (
               <tr><td colSpan="9" style={{ textAlign: 'center' }}>No entries found</td></tr>
@@ -302,6 +341,7 @@ export default function IncomePage() {
               const sumMismatch = isLinked && diff !== 0;
               const cState = candidateMap[entry.id];
               const isLinking = linkingId === entry.id;
+              const bankPayee = entry.acc_name || entry.accName || '';
 
               return (
                 <tr key={entry.id} className={!isLinked ? 'candidate-row' : ''}>
@@ -309,6 +349,9 @@ export default function IncomePage() {
                   <td>{entry.date}</td>
                   <td style={{ textAlign: 'right' }}>{formatAmt(entry.amount)}</td>
                   <td>{PAY_METHOD[entry.pay_method] ?? entry.pay_method}</td>
+                  <td title={entry.bank_ref || entry.bankRef || ''}>
+                    {bankPayee || <span style={{ color: '#999' }}>—</span>}
+                  </td>
                   <td>{entry.Remarks || entry.remarks || '-'}</td>
                   <td>{entry.ref_no || '-'}</td>
                   <td>
@@ -329,6 +372,15 @@ export default function IncomePage() {
                             <span>#{tx.transaction_id}</span>
                             {tx.student_name && <span>{tx.student_name}</span>}
                             {tx.net != null && <span>${formatAmt(tx.net)}</span>}
+                            <button
+                              className="load-candidates-btn"
+                              title="Save bank payee fingerprint for this invoice"
+                              disabled={isLinking}
+                              onClick={() => handleTeachPayee(entry, tx.transaction_id)}
+                              style={{ marginLeft: 4 }}
+                            >
+                              +Payee
+                            </button>
                             <button
                               className="unlink-btn"
                               title="Unlink"
@@ -372,13 +424,24 @@ export default function IncomePage() {
                               </option>
                             ))}
                           </select>
+                          <input
+                            type="text"
+                            className="search-input"
+                            style={{ minWidth: 140, maxWidth: 220 }}
+                            placeholder={bankPayee ? `Payee: ${bankPayee}` : 'Unknown payee name'}
+                            value={teachPayeeDraft[entry.id] ?? ''}
+                            onChange={(e) =>
+                              setTeachPayeeDraft((prev) => ({ ...prev, [entry.id]: e.target.value }))
+                            }
+                            title="Bank FPS / payee name saved as fingerprint when you Link"
+                          />
                           <div style={{ display: 'flex', gap: '0.4rem' }}>
                             <button
                               className="link-btn"
                               disabled={!cState.selected || isLinking}
                               onClick={() => handleLink(entry.id)}
                             >
-                              {isLinking ? 'Linking...' : 'Link'}
+                              {isLinking ? 'Linking...' : 'Link + save payee'}
                             </button>
                             {isLinked && (
                               <button
