@@ -12,7 +12,7 @@ private func unquote(_ value: String) -> String {
 }
 
 private func loadDotEnv() {
-	let candidates = [".env", "../.env"]
+	let candidates = [".env", "../.env", "../../.env"]
 
 	for path in candidates {
 		guard FileManager.default.fileExists(atPath: path),

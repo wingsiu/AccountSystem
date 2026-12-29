@@ -116,10 +116,11 @@ struct AuthController {
                 }
 
                 let role = (user.role ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                // 30 days — admin mobile/desktop stay signed in; re-login on expiry.
                 let payload = UserTokenPayload(
                     userID: id,
                     role: role,
-                    exp: .init(value: .init(timeIntervalSinceNow: 60 * 60 * 12))
+                    exp: .init(value: .init(timeIntervalSinceNow: 60 * 60 * 24 * 30))
                 )
                 let token = try req.jwt.sign(payload)
 

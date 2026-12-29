@@ -20,13 +20,28 @@
 	<dict>
 		<key>NSExtensionAttributes</key>
 		<dict>
+			<!-- Predicate, not the dictionary Image/File max-count keys.
+			     Default dictionary matching (version 1) hides the share row unless
+			     the extension handles EVERY type on the item. WhatsApp photo shares
+			     commonly register public.image plus public.plain-text / public.url.
+			     Show when any attachment is an image or file URL; ignore extra text. -->
 			<key>NSExtensionActivationRule</key>
-			<dict>
-				<key>NSExtensionActivationSupportsImageWithMaxCount</key>
-				<integer>10</integer>
-				<key>NSExtensionActivationSupportsFileWithMaxCount</key>
-				<integer>10</integer>
-			</dict>
+			<string>
+				SUBQUERY (
+					extensionItems,
+					$extensionItem,
+					SUBQUERY (
+						$extensionItem.attachments,
+						$attachment,
+						ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image"
+						OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.jpeg"
+						OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.png"
+						OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.heic"
+						OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.heif"
+						OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url"
+					).@count &gt;= 1
+				).@count &gt;= 1
+			</string>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.share-services</string>

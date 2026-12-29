@@ -2,13 +2,38 @@ import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import * as XLSX from 'xlsx'; // eslint-disable-line no-unused-vars
 import ExcelJS from 'exceljs';
 import './transactions.css';
-import { accountService, fiscalYearService, transactionService } from '../../services';
+import { accountService, fiscalYearService, transactionService, incomeService } from '../../services';
 
 const pickField = (row, camelKey, snakeKey) => row?.[camelKey] ?? row?.[snakeKey] ?? '';
 
 const parseNumber = (value) => {
-  const parsed = Number(value);
+  if (value == null || value === '') return 0;
+  const parsed = Number(String(value).replace(/,/g, '').trim());
   return Number.isFinite(parsed) ? parsed : 0;
+};
+
+/** Keep raw text while typing decimals (allows "12.", ".5", "0.50"). */
+const sanitizeAmountInput = (raw) => {
+  let s = String(raw ?? '').replace(/,/g, '');
+  s = s.replace(/[^\d.]/g, '');
+  const dot = s.indexOf('.');
+  if (dot !== -1) {
+    s = s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, '');
+  }
+  return s;
+};
+
+/** Statement balance after each deposit split part (so every part shows on 1600 ledger). */
+const splitDepositBalances = (statementBalance, amounts) => {
+  const bal = statementBalance == null || statementBalance === '' ? NaN : Number(statementBalance);
+  if (!Number.isFinite(bal)) return amounts.map(() => null);
+  const nums = amounts.map((a) => parseNumber(a));
+  const total = nums.reduce((s, n) => s + n, 0);
+  let running = bal - total;
+  return nums.map((n) => {
+    running += n;
+    return Math.round(running * 100) / 100;
+  });
 };
 
 const formatAmount = (value) => {
@@ -118,6 +143,48 @@ const parseExcelAmount = (val) => {
   return Number.isFinite(n) ? n : null;
 };
 
+/** Normalize Excel / bank-statement dates to YYYY-MM-DD (or null). */
+const parseExcelDate = (val) => {
+  if (val == null || val === '') return null;
+
+  if (val instanceof Date && !Number.isNaN(val.getTime())) {
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, '0');
+    const d = String(val.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    // Excel serial date (days since 1899-12-30)
+    if (typeof XLSX?.SSF?.parse_date_code === 'function') {
+      const parsed = XLSX.SSF.parse_date_code(val);
+      if (parsed?.y) {
+        return `${parsed.y}-${String(parsed.m).padStart(2, '0')}-${String(parsed.d).padStart(2, '0')}`;
+      }
+    }
+    const epoch = Date.UTC(1899, 11, 30) + Math.round(val) * 86400000;
+    const dt = new Date(epoch);
+    if (!Number.isNaN(dt.getTime())) {
+      return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+    }
+    return null;
+  }
+
+  const s = String(val).trim();
+  const ymd = s.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/);
+  if (ymd) {
+    return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
+  }
+  // HK bank statements often use DD/MM/YYYY
+  const dmy = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  return null;
+};
+
+const toIsoDateTime = (ymd) => (ymd && /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? `${ymd}T00:00:00Z` : null);
+
 const parseBankDescription = (rawDesc) => {
   const desc = String(rawDesc || '').trim();
   let payMethodDes = '轉賬';
@@ -147,6 +214,7 @@ const parseBankDescription = (rawDesc) => {
   } else if (/^自動轉賬|^自動扣賬/.test(desc)) {
     payMethodDes = '自動轉賬';  payMethod = 3;  bC = 0;
     accName = desc.replace(/^自動轉賬\s*|^自動扣賬\s*/, '');
+    bankRef = desc;
   } else if (/^自動櫃員機/.test(desc)) {
     payMethodDes = '轉賬';  payMethod = 2;  bC = 0;
     accName = desc.replace(/^自動櫃員機轉賬交易?\s*|^自動櫃員機\s*/, '');
@@ -171,7 +239,7 @@ const parseBankDescription = (rawDesc) => {
 const PRESET_RULES = [
   { pattern: /^$/,                            isDeposit: true,  code: 4100 }, // All deposits → Revenue
   { pattern: /PRL|PAYROLL/i,                  isDeposit: false, code: 6010 }, // Salary (PRL DEBIT)
-  { pattern: /MANULIFE|MPF/i,                 isDeposit: false, code: 6025 }, // MPF
+  // MPF / Manulife: auto-split 50/50 → 6020 ee + 6025 er (see applyMpfAutoSplit)
   { pattern: /QUALITY ENGINEERING/i,          isDeposit: false, code: 6110 }, // Equipment
   { pattern: /H GLOBAL/i,                     isDeposit: false, code: 6300 }, // Insurance
   { pattern: /RENT/i,                         isDeposit: false, code: 6040 }, // Rent
@@ -181,10 +249,44 @@ const PRESET_RULES = [
 const suggestAccCode = (accName, isDeposit) => {
   if (isDeposit) return 4100;
   const name = String(accName || '');
+  if (/MANULIFE|MPF|強積金/i.test(name)) return null; // handled by MPF auto-split
   for (const rule of PRESET_RULES) {
     if (!rule.isDeposit && rule.pattern.test(name)) return rule.code;
   }
   return null;
+};
+
+const extractBankPayee = (accName, bankRef) => {
+  const fromAcc = String(accName || '').trim();
+  if (fromAcc && !/^SERVICE INCOME$/i.test(fromAcc) && !/^MPF\s/i.test(fromAcc)) {
+    return fromAcc;
+  }
+  const ref = String(bankRef || '');
+  const fps = ref.match(/FPS\/([^\/]+)\//i);
+  if (fps) return fps[1].trim();
+  return fromAcc || '';
+};
+
+const MPF_MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const isMpfWithdrawal = (r) => {
+  const isExpense = r.type === -1 || (r.crAmount != null && r.crAmount > 0);
+  if (!isExpense) return false;
+  const text = `${r.accName || ''} ${r.bankRef || ''} ${r.payMethodDes || ''}`;
+  return /MANULIFE|MPF|強積金/i.test(text);
+};
+
+const splitMpfAmounts = (total) => {
+  const cents = Math.round(Number(total) * 100);
+  if (!Number.isFinite(cents) || cents <= 0) return { ee: 0, er: 0 };
+  const eeCents = Math.floor(cents / 2);
+  return { ee: eeCents / 100, er: (cents - eeCents) / 100 };
+};
+
+const mpfRemarkForDate = (dateStr) => {
+  const m = Number(String(dateStr || '').slice(5, 7));
+  if (m >= 1 && m <= 12) return `MPF(${MPF_MONTH[m - 1]})`;
+  return 'MPF';
 };
 
 // ── ImportModal Component ─────────────────────────────────────────────────────
@@ -192,89 +294,495 @@ const suggestAccCode = (accName, isDeposit) => {
 const ImportModal = ({ accounts, onClose, onImported }) => {
   const [rows, setRows] = useState([]);
   const [importing, setImporting] = useState(false);
+  const [parsing, setParsing] = useState(false);
   const fileRef = useRef(null);
   let _splitKeyCounter = useRef(100);
+
+  const assignPreviewRefs = async (parsed) => {
+    // 0) MPF / Manulife withdrawals → auto-split 50/50 into MPF ee (6020) + MPF er (6025)
+    let rows = parsed.map((r) => {
+      const base = {
+        ...r,
+        refNo: r.refNo || '',
+        linkTransactionId: r.linkTransactionId || null,
+        matchStatus: r.matchStatus || null,
+        _autoSplit: false,
+        _autoSplitGroup: null,
+        _mpfSplit: false,
+        _matchCandidates: null,
+        _matchOptions: null,
+        _pickOption: '',
+        _bankPayee: extractBankPayee(r.accName, r.bankRef),
+        _teachPayee: true,
+      };
+      if (!isMpfWithdrawal(base) || base._splits?.length) return base;
+      const total = Number(base.crAmount ?? base.amount ?? 0);
+      if (!(total > 0)) return base;
+      const { ee, er } = splitMpfAmounts(total);
+      const remark = mpfRemarkForDate(base.date);
+      return {
+        ...base,
+        accCode: null,
+        accName: base.accName || 'MANULIFE / MPF',
+        remarks: remark,
+        _autoSplit: true,
+        _mpfSplit: true,
+        _splits: [
+          {
+            _sk: ++_splitKeyCounter.current,
+            accCode: 6020,
+            accName: 'MPF ee',
+            amount: ee,
+            remarks: remark,
+            refNo: '',
+            linkTransactionId: null,
+          },
+          {
+            _sk: ++_splitKeyCounter.current,
+            accCode: 6025,
+            accName: 'MPF er',
+            amount: er,
+            remarks: remark,
+            refNo: '',
+            linkTransactionId: null,
+          },
+        ],
+      };
+    });
+
+    const mapInv = (inv) => ({
+      transactionId: inv.transaction_id ?? inv.transactionId,
+      studentName: inv.student_name ?? inv.studentName ?? '',
+      net: Number(inv.net),
+      hasPhoto: inv.has_receipt_photo ?? inv.hasReceiptPhoto,
+    });
+
+    const depositMatchReq = [];
+    rows.forEach((r, index) => {
+      const isDeposit = r.type === 1 || (r.drAmount != null && r.drAmount > 0);
+      if (!isDeposit || !r.date || r.date < '2026-04-01') return;
+      depositMatchReq.push({
+        index,
+        date: r.date,
+        amount: Number(r.drAmount ?? r.amount ?? 0),
+        acc_name: r.accName || null,
+        bank_ref: r.bankRef || null,
+      });
+    });
+
+    if (depositMatchReq.length > 0) {
+      try {
+        const matchRes = await incomeService.matchDepositPreview(depositMatchReq);
+        const byIndex = {};
+        (matchRes.data || []).forEach((m) => {
+          byIndex[m.index] = m;
+        });
+        const expanded = [];
+        rows.forEach((r, index) => {
+          const m = byIndex[index];
+          if (!m || !m.invoices?.length) {
+            const candidates = (m?.candidates || []).map(mapInv);
+            const options = (m?.options || []).map((opt) => opt.map(mapInv));
+            expanded.push({
+              ...r,
+              matchStatus: m?.status || null,
+              _matchCandidates: candidates.length ? candidates : null,
+              _matchOptions: options.length ? options : null,
+              _pickOption: options.length === 1 ? '0' : '',
+              _needsPayeePick: m?.status === 'ambiguous' || m?.status === 'none',
+            });
+            return;
+          }
+          const invoices = m.invoices.map(mapInv);
+          if (invoices.length === 1) {
+            const inv = invoices[0];
+            const bankPayee = r._bankPayee || extractBankPayee(r.accName, r.bankRef);
+            expanded.push({
+              ...r,
+              accCode: 4100,
+              // Keep bank FPS name for fingerprint; student goes in remarks
+              accName: bankPayee || inv.studentName || r.accName,
+              remarks: inv.studentName ? `#${inv.transactionId} ${inv.studentName}` : r.remarks,
+              linkTransactionId: inv.transactionId,
+              matchStatus: m.status,
+              _autoSplit: false,
+              _autoSplitGroup: null,
+              _splits: null,
+              _needsPayeePick: false,
+              _teachPayee: true,
+              _bankPayee: bankPayee,
+            });
+            return;
+          }
+          // multi → one full import row per invoice (individual lines with own R)
+          const splitBals = splitDepositBalances(
+            r.balance,
+            invoices.map((inv) => inv.net)
+          );
+          invoices.forEach((inv, i) => {
+            const bankPayee = r._bankPayee || extractBankPayee(r.accName, r.bankRef);
+            expanded.push({
+              ...r,
+              _key: `${r._key}-inv-${inv.transactionId}`,
+              drAmount: inv.net,
+              crAmount: null,
+              amount: inv.net,
+              balance: splitBals[i],
+              accCode: 4100,
+              accName: bankPayee || inv.studentName || r.accName || '',
+              remarks: `#${inv.transactionId} ${inv.studentName || ''}`.trim(),
+              linkTransactionId: inv.transactionId,
+              matchStatus: 'multi',
+              _autoSplit: true,
+              _autoSplitGroup: r._key,
+              _autoSplitPart: `${i + 1}/${invoices.length}`,
+              _splits: null,
+              refNo: '',
+              _needsPayeePick: false,
+              _teachPayee: true,
+              _bankPayee: bankPayee,
+            });
+          });
+        });
+        rows = expanded;
+      } catch (err) {
+        console.warn('match deposit preview failed', err);
+        alert(err?.response?.data?.reason || err?.message || 'Invoice match preview failed');
+      }
+    }
+
+    // 2) Pre-allocate refs: one R per 4100 line, yymm-xx per expense
+    const candidates = [];
+    const mapBack = [];
+
+    rows.forEach((r, rowIndex) => {
+      if (!r.date || r.date < '2026-04-01') return;
+      const dateIso = toIsoDateTime(r.date);
+      const effectIso = toIsoDateTime(r.effectDate || r.date);
+      if (!dateIso || !effectIso) return;
+      const isDeposit = r.type === 1 || (r.drAmount != null && r.drAmount > 0);
+      const isExpense = r.type === -1 || (r.crAmount != null && r.crAmount > 0);
+
+      if (isDeposit && r._splits?.length) {
+        r._splits.forEach((s) => {
+          if (Number(s.accCode) !== 4100) return;
+          const idx = candidates.length;
+          candidates.push({
+            index: idx,
+            date: dateIso,
+            effect_date: effectIso,
+            dr_amount: parseNumber(s.amount),
+            type: 1,
+            type_des: '入賬',
+            acc_code: 4100,
+          });
+          mapBack.push({ kind: 'split', rowIndex, sk: s._sk });
+        });
+        return;
+      }
+
+      if (isDeposit) {
+        const accOk = r.accCode == null || Number(r.accCode) === 4100;
+        if (!accOk) return;
+        const idx = candidates.length;
+        candidates.push({
+          index: idx,
+          date: dateIso,
+          effect_date: effectIso,
+          dr_amount: r.drAmount,
+          type: r.type,
+          type_des: r.typeDes,
+          acc_code: r.accCode != null ? Number(r.accCode) : 4100,
+        });
+        mapBack.push({ kind: 'row', rowIndex });
+        return;
+      }
+
+      if (isExpense) {
+        // One shared yymm-xx for the bank line (including MPF ee+er splits)
+        const idx = candidates.length;
+        candidates.push({
+          index: idx,
+          date: dateIso,
+          effect_date: effectIso,
+          cr_amount: r.crAmount,
+          type: r.type ?? -1,
+          type_des: r.typeDes || '扣賬',
+          acc_code: r._mpfSplit
+            ? 6020
+            : (r.accCode != null ? Number(r.accCode) : null),
+        });
+        mapBack.push({ kind: 'row', rowIndex, applyToSplits: Boolean(r._splits?.length) });
+      }
+    });
+
+    if (candidates.length === 0) return rows;
+
+    try {
+      const res = await transactionService.previewReceiptRefs(candidates);
+      const byIndex = {};
+      (res.data || []).forEach((item) => {
+        byIndex[item.index] = item.ref_no || item.refNo || '';
+      });
+      const next = rows.map((r) => ({
+        ...r,
+        _splits: r._splits ? r._splits.map((s) => ({ ...s })) : null,
+      }));
+      mapBack.forEach((mb, candIdx) => {
+        const ref = byIndex[candIdx] || '';
+        if (!ref) return;
+        if (mb.kind === 'row') {
+          next[mb.rowIndex].refNo = ref;
+          if (mb.applyToSplits && next[mb.rowIndex]._splits) {
+            next[mb.rowIndex]._splits = next[mb.rowIndex]._splits.map((s) => ({
+              ...s,
+              refNo: ref,
+            }));
+          }
+        } else if (mb.kind === 'split') {
+          const splits = next[mb.rowIndex]._splits;
+          const s = splits?.find((x) => x._sk === mb.sk);
+          if (s) s.refNo = ref;
+        }
+      });
+      return next;
+    } catch (err) {
+      console.warn('preview receipt refs failed', err);
+      alert(err?.response?.data?.reason || err?.message || 'Could not pre-generate receipt refs');
+      return rows;
+    }
+  };
 
   const handleParse = () => {
     const file = fileRef.current?.files[0];
     if (!file) { alert('Please select a file.'); return; }
 
     const reader = new FileReader();
-    reader.onload = (e) => {
-      const wb = XLSX.read(e.target.result, { type: 'array' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const data = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null });
+    reader.onload = async (e) => {
+      setParsing(true);
+      try {
+        const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const data = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true });
 
-      const parsed = [];
-      for (let i = 1; i < data.length; i++) {
-        const row = data[i];
-        // Skip rows without a date or with null date
-        if (!row[0]) continue;
-        const rawDesc = String(row[2] || '').trim();
-        // Skip opening balance row
-        if (rawDesc === '承前結餘' || rawDesc === '') continue;
+        const parsed = [];
+        for (let i = 1; i < data.length; i++) {
+          const row = data[i];
+          // Skip rows without a date or with null date
+          if (!row[0]) continue;
+          const rawDesc = String(row[2] || '').trim();
+          // Skip opening balance row
+          if (rawDesc === '承前結餘' || rawDesc === '') continue;
 
-        const dateStr = String(row[0]).replace(/\//g, '-');
-        const effectDateStr = row[1] ? String(row[1]).replace(/\//g, '-') : dateStr;
-        const deposit = parseExcelAmount(row[3]);
-        const withdrawal = parseExcelAmount(row[4]);
-        const balance = parseExcelAmount(row[5]);
-        const isDeposit = deposit != null && deposit > 0;
+          const dateStr = parseExcelDate(row[0]);
+          const effectDateStr = row[1] != null && row[1] !== '' ? parseExcelDate(row[1]) : dateStr;
+          if (!dateStr) continue;
+          const deposit = parseExcelAmount(row[3]);
+          const withdrawal = parseExcelAmount(row[4]);
+          const balance = parseExcelAmount(row[5]);
+          const isDeposit = deposit != null && deposit > 0;
 
-        const { payMethodDes, payMethod, bC, cheque, accName, bankRef } = parseBankDescription(rawDesc);
+          const { payMethodDes, payMethod, bC, cheque, accName, bankRef } = parseBankDescription(rawDesc);
 
-        parsed.push({
-          _key: i,
-          date: dateStr,
-          effectDate: effectDateStr,
-          payMethodDes,
-          payMethod,
-          bC,
-          cheque: cheque || '',
-          typeDes: isDeposit ? '入賬' : '扣賬',
-          drAmount: isDeposit ? deposit : null,
-          crAmount: !isDeposit ? withdrawal : null,
-          amount: deposit || withdrawal,
-          balance,
-          accCode: suggestAccCode(accName, isDeposit),
-          accName: accName || '',
-          remarks: '',
-          bankRef: bankRef || '',
-          type: isDeposit ? 1 : -1,
-          _splits: null, // null = not split
-        });
+          parsed.push({
+            _key: i,
+            date: dateStr,
+            effectDate: effectDateStr || dateStr,
+            payMethodDes,
+            payMethod,
+            bC,
+            cheque: cheque || '',
+            typeDes: isDeposit ? '入賬' : '扣賬',
+            drAmount: isDeposit ? deposit : null,
+            crAmount: !isDeposit ? withdrawal : null,
+            amount: deposit || withdrawal,
+            balance,
+            accCode: suggestAccCode(accName, isDeposit),
+            accName: accName || '',
+            remarks: '',
+            bankRef: bankRef || '',
+            type: isDeposit ? 1 : -1,
+            refNo: '',
+            _splits: null, // null = not split
+          });
+        }
+        const withRefs = await assignPreviewRefs(parsed);
+        setRows(withRefs);
+      } finally {
+        setParsing(false);
       }
-      setRows(parsed);
     };
     reader.readAsArrayBuffer(file);
   };
 
   const updateRow = useCallback((key, field, value) => {
-    setRows(prev => prev.map(r => r._key === key ? { ...r, [field]: value } : r));
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r._key !== key) return r;
+        const next = { ...r, [field]: value };
+        // Income R only for acc 4100; expense yymm-xx keeps ref when acc changes
+        if (field === 'accCode' && (r.type === 1 || (r.drAmount != null && r.drAmount > 0))) {
+          if (Number(value) !== 4100) next.refNo = '';
+        }
+        return next;
+      })
+    );
   }, []);
+
+  /** Apply manual payee/invoice pick for ambiguous|none bank-statement deposits. */
+  const applyPayeePick = async (key) => {
+    const r = rows.find((x) => x._key === key);
+    if (!r) return;
+
+    let invoices = [];
+    if (r._matchOptions?.length && r._pickOption !== '' && !String(r._pickOption).startsWith('c:')) {
+      invoices = r._matchOptions[Number(r._pickOption)] || [];
+    } else if (String(r._pickOption || '').startsWith('c:')) {
+      const tid = Number(String(r._pickOption).slice(2));
+      const inv = (r._matchCandidates || []).find((c) => Number(c.transactionId) === tid);
+      if (inv) invoices = [inv];
+    }
+    if (!invoices.length) {
+      alert('Select an invoice / payee option first.');
+      return;
+    }
+
+    const bankPayee = String(r._bankPayee || r.accName || '').trim();
+    const claimed = new Set(
+      rows.filter((x) => x._key !== key && x.linkTransactionId).map((x) => Number(x.linkTransactionId))
+    );
+    for (const inv of invoices) {
+      if (claimed.has(Number(inv.transactionId))) {
+        alert(`Invoice #${inv.transactionId} is already linked on another import row.`);
+        return;
+      }
+    }
+
+    const splitBals = splitDepositBalances(
+      r.balance,
+      invoices.map((inv) => inv.net)
+    );
+    const newRows = invoices.map((inv, i) => ({
+      ...r,
+      _key: invoices.length === 1 ? r._key : `${r._key}-pick-${inv.transactionId}`,
+      drAmount: inv.net,
+      crAmount: null,
+      amount: inv.net,
+      balance: splitBals[i],
+      accCode: 4100,
+      accName: bankPayee || inv.studentName || '',
+      remarks: `#${inv.transactionId} ${inv.studentName || ''}`.trim(),
+      linkTransactionId: inv.transactionId,
+      matchStatus: invoices.length > 1 ? 'multi' : 'picked',
+      _autoSplit: invoices.length > 1,
+      _autoSplitGroup: invoices.length > 1 ? r._key : null,
+      _autoSplitPart: invoices.length > 1 ? `${i + 1}/${invoices.length}` : null,
+      _splits: null,
+      _needsPayeePick: false,
+      _matchCandidates: null,
+      _matchOptions: null,
+      _pickOption: '',
+      _teachPayee: true,
+      _bankPayee: bankPayee,
+      refNo: '',
+    }));
+
+    let next = rows.flatMap((x) => (x._key === key ? newRows : [x]));
+
+    // Pre-allocate R for newly picked 4100 lines
+    try {
+      const candidates = [];
+      const mapBack = [];
+      next.forEach((row, rowIndex) => {
+        if (row.refNo || !row.date || row.date < '2026-04-01') return;
+        if (!(row.type === 1 || (row.drAmount != null && row.drAmount > 0))) return;
+        if (row.accCode != null && Number(row.accCode) !== 4100) return;
+        const dateIso = toIsoDateTime(row.date);
+        const effectIso = toIsoDateTime(row.effectDate || row.date);
+        if (!dateIso || !effectIso) return;
+        const idx = candidates.length;
+        candidates.push({
+          index: idx,
+          date: dateIso,
+          effect_date: effectIso,
+          dr_amount: row.drAmount,
+          type: 1,
+          type_des: '入賬',
+          acc_code: 4100,
+        });
+        mapBack.push(rowIndex);
+      });
+      if (candidates.length) {
+        const res = await transactionService.previewReceiptRefs(candidates);
+        const byIndex = {};
+        (res.data || []).forEach((item) => {
+          byIndex[item.index] = item.ref_no || item.refNo || '';
+        });
+        next = next.map((row, i) => {
+          const candIdx = mapBack.indexOf(i);
+          if (candIdx < 0) return row;
+          const ref = byIndex[candIdx];
+          return ref ? { ...row, refNo: ref } : row;
+        });
+      }
+    } catch (err) {
+      console.warn('preview refs after payee pick failed', err);
+    }
+
+    setRows(next);
+  };
 
   const splitRow = useCallback((key) => {
     setRows(prev => prev.map(r => {
       if (r._key !== key) return r;
       const totalAmt = r.drAmount ?? r.crAmount ?? 0;
+      const isDeposit = r.type === 1 || (r.drAmount != null && r.drAmount > 0);
+      // Expense: all split lines share the same yymm-xx. Income: only 4100 keeps R.
+      const sharedExpenseRef = !isDeposit ? (r.refNo || '') : '';
+      const incomeRef = isDeposit && Number(r.accCode) === 4100 ? (r.refNo || '') : '';
       return {
         ...r,
         _splits: [
-          { _sk: ++_splitKeyCounter.current, accCode: r.accCode, accName: r.accName, amount: totalAmt, remarks: r.remarks },
-          { _sk: ++_splitKeyCounter.current, accCode: null, accName: '', amount: 0, remarks: '' },
+          { _sk: ++_splitKeyCounter.current, accCode: r.accCode, accName: r.accName, amount: totalAmt, remarks: r.remarks, refNo: sharedExpenseRef || incomeRef, linkTransactionId: r.linkTransactionId || null },
+          { _sk: ++_splitKeyCounter.current, accCode: null, accName: '', amount: 0, remarks: '', refNo: sharedExpenseRef, linkTransactionId: null },
         ],
       };
     }));
   }, []);
 
   const mergeRow = useCallback((key) => {
-    setRows(prev => prev.map(r => r._key === key ? { ...r, _splits: null } : r));
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r._key !== key) return r;
+        const refFromSplit = (r._splits || []).find((s) => s.refNo)?.refNo || r.refNo || '';
+        const isDeposit = r.type === 1 || (r.drAmount != null && r.drAmount > 0);
+        const keepRef = !isDeposit || Number(r.accCode) === 4100;
+        return { ...r, _splits: null, refNo: keepRef ? refFromSplit : '' };
+      })
+    );
   }, []);
 
   const addSplitLine = useCallback((key) => {
     setRows(prev => prev.map(r => {
       if (r._key !== key) return r;
-      return { ...r, _splits: [...r._splits, { _sk: ++_splitKeyCounter.current, accCode: null, accName: '', amount: 0, remarks: '' }] };
+      // Copy shared ref from parent or an existing split line (expense yymm-xx / income R)
+      const sharedRef =
+        r.refNo || (r._splits || []).find((s) => s.refNo)?.refNo || '';
+      return {
+        ...r,
+        _splits: [
+          ...r._splits,
+          {
+            _sk: ++_splitKeyCounter.current,
+            accCode: null,
+            accName: '',
+            amount: 0,
+            remarks: '',
+            refNo: sharedRef,
+            linkTransactionId: null,
+          },
+        ],
+      };
     }));
   }, []);
 
@@ -287,13 +795,32 @@ const ImportModal = ({ accounts, onClose, onImported }) => {
   }, []);
 
   const updateSplit = useCallback((key, sk, field, value) => {
-    setRows(prev => prev.map(r => {
-      if (r._key !== key) return r;
-      return { ...r, _splits: r._splits.map(s => s._sk === sk ? { ...s, [field]: value } : s) };
-    }));
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r._key !== key) return r;
+        const isDeposit = r.type === 1 || (r.drAmount != null && r.drAmount > 0);
+        return {
+          ...r,
+          _splits: r._splits.map((s) => {
+            if (s._sk !== sk) return s;
+            const next = { ...s, [field]: value };
+            // Only clear income R when leaving 4100; expense refs stay
+            if (field === 'accCode' && isDeposit && Number(value) !== 4100) next.refNo = '';
+            return next;
+          }),
+        };
+      })
+    );
   }, []);
 
   const handleImport = async () => {
+    const needPick = rows.filter((r) => r._needsPayeePick);
+    if (needPick.length > 0) {
+      if (!window.confirm(
+        `${needPick.length} deposit(s) still need a payee/invoice pick (ambiguous/none). Import without linking those?`
+      )) return;
+    }
+
     // Validate splits sum
     for (const r of rows) {
       if (r._splits) {
@@ -316,12 +843,16 @@ const ImportModal = ({ accounts, onClose, onImported }) => {
     setImporting(true);
     try {
       const payload = [];
+      let teachCount = 0;
       for (const r of rows) {
+        const bankPayee = extractBankPayee(r._bankPayee || r.accName, r.bankRef);
+        const teach = r._teachPayee !== false;
         if (r._splits) {
           for (const s of r._splits) {
+            const linked = Boolean(s.linkTransactionId);
             payload.push({
-              date: `${r.date}T00:00:00Z`,
-              effect_date: `${r.effectDate}T00:00:00Z`,
+              date: toIsoDateTime(r.date),
+              effect_date: toIsoDateTime(r.effectDate || r.date),
               pay_method_des: r.payMethodDes,
               cheque: r.cheque || null,
               type_des: r.typeDes,
@@ -330,17 +861,23 @@ const ImportModal = ({ accounts, onClose, onImported }) => {
               amount: parseNumber(s.amount),
               acc_name: s.accName || null,
               Remarks: s.remarks || null,
+              ref_no: s.refNo || null,
               balance: r.balance,
               bank_ref: r.bankRef || null,
               acc_code: s.accCode ? Number(s.accCode) : null,
               pay_method: r.payMethod,
               type: r.type,
+              link_transaction_id: s.linkTransactionId || null,
+              bank_payee: linked ? (bankPayee || undefined) : undefined,
+              teach_payee: linked ? teach : false,
             });
+            if (linked && teach && bankPayee) teachCount += 1;
           }
         } else {
+          const linked = Boolean(r.linkTransactionId);
           payload.push({
-            date: `${r.date}T00:00:00Z`,
-            effect_date: `${r.effectDate}T00:00:00Z`,
+            date: toIsoDateTime(r.date),
+            effect_date: toIsoDateTime(r.effectDate || r.date),
             pay_method_des: r.payMethodDes,
             cheque: r.cheque || null,
             type_des: r.typeDes,
@@ -349,16 +886,35 @@ const ImportModal = ({ accounts, onClose, onImported }) => {
             amount: r.amount,
             acc_name: r.accName || null,
             Remarks: r.remarks || null,
+            ref_no: r.refNo || null,
             balance: r.balance,
             bank_ref: r.bankRef || null,
             acc_code: r.accCode ? Number(r.accCode) : null,
             pay_method: r.payMethod,
             type: r.type,
+            link_transaction_id: r.linkTransactionId || null,
+            bank_payee: linked ? (bankPayee || undefined) : undefined,
+            teach_payee: linked ? teach : false,
           });
+          if (linked && teach && bankPayee) teachCount += 1;
         }
       }
-      await transactionService.bulkCreateTransactions(payload);
-      alert(`Successfully imported ${payload.length} transactions!`);
+      const res = await transactionService.bulkCreateTransactions(payload);
+      const created = res.data || [];
+      const refs = created.map((t) => t.refNo || t.ref_no).filter(Boolean);
+      const linkN = payload.filter((p) => p.link_transaction_id).length;
+
+      let msg = `Successfully imported ${payload.length} transactions!`;
+      if (refs.length) {
+        msg += `\nAssigned ${refs.length} receipt ref(s): ${refs.slice(0, 20).join(', ')}${refs.length > 20 ? '…' : ''}`;
+      }
+      if (linkN) {
+        msg += `\nAuto-linked ${linkN} invoice(s).`;
+      }
+      if (teachCount) {
+        msg += `\nSaved ${teachCount} payee fingerprint(s) from bank statement matches.`;
+      }
+      alert(msg);
       onImported();
       onClose();
     } catch (err) {
@@ -393,13 +949,27 @@ const ImportModal = ({ accounts, onClose, onImported }) => {
 
         <div className="import-file-row">
           <input type="file" accept=".xlsx,.xls" ref={fileRef} />
-          <button className="import-parse-btn" onClick={handleParse}>Parse</button>
+          <button className="import-parse-btn" onClick={handleParse} disabled={parsing}>
+            {parsing ? 'Parsing…' : 'Parse'}
+          </button>
         </div>
 
         {rows.length > 0 && (
           <>
             <p className="import-info">
               {rows.length} rows parsed.&nbsp;
+              <span>
+                {rows.filter((r) => r.refNo || (r._splits || []).some((s) => s.refNo)).length} receipt ref(s) pre-assigned.&nbsp;
+              </span>
+              <span>
+                {rows.filter((r) => r._mpfSplit).length} MPF auto-split(s) (ee+er).&nbsp;
+              </span>
+              <span>
+                {rows.filter((r) => r._autoSplit && !r._mpfSplit).length} auto-split invoice row(s).&nbsp;
+              </span>
+              <span>
+                {rows.filter((r) => r.matchStatus === 'ambiguous' || r._needsPayeePick).length} need payee pick.&nbsp;
+              </span>
               <span className="import-warn-count">
                 {rows.filter(r => r._splits ? r._splits.some(s => !s.accCode) : !r.accCode).length} row(s) need Account Code assignment.
               </span>
@@ -416,6 +986,7 @@ const ImportModal = ({ accounts, onClose, onImported }) => {
                     <th>Credit</th>
                     <th>Balance</th>
                     <th>Running Bal</th>
+                    <th>R / ref</th>
                     <th>Acc Code *</th>
                     <th>Acc Name</th>
                     <th>Remarks</th>
@@ -443,8 +1014,14 @@ const ImportModal = ({ accounts, onClose, onImported }) => {
                               const mismatch = rb != null && stmtBal != null && Math.abs(rb - stmtBal) > 0.01;
                               return <td className="import-td-num" style={{ color: mismatch ? '#c00' : '#1a7a1a', fontWeight: mismatch ? 'bold' : undefined }}>{rb != null ? fmtAmt(rb) : ''}{mismatch && ' ⚠'}</td>;
                             })()}
-                            <td colSpan="3" style={{ color: sumOk ? '#1a7a1a' : '#c00', fontSize: '0.85em' }}>
-                              Split ({r._splits.length} lines) — allocated {fmtAmt(splitSum)} / {fmtAmt(total)} {!sumOk && '⚠ mismatch'}
+                            <td colSpan="4" style={{ color: sumOk ? '#1a7a1a' : '#c00', fontSize: '0.85em' }}>
+                              {r._mpfSplit
+                                ? `MPF auto-split → 6020 ee + 6025 er`
+                                : r._autoSplit
+                                  ? `Auto-split (${r._splits.length} invoices)`
+                                  : `Split (${r._splits.length} lines)`}
+                              {' '}— allocated {fmtAmt(splitSum)} / {fmtAmt(total)} {!sumOk && '⚠ mismatch'}
+                              {r.matchStatus === 'ambiguous' && ' · ambiguous match'}
                             </td>
                             <td>
                               <button style={{ fontSize: '0.8em' }} onClick={() => addSplitLine(r._key)}>+ Line</button>
@@ -472,10 +1049,12 @@ const ImportModal = ({ accounts, onClose, onImported }) => {
                             <tr key={s._sk} style={{ background: '#f5f8ff' }}>
                               <td colSpan="6" style={{ paddingLeft: 24, color: '#555', fontSize: '0.85em' }}>
                                 ↳ Split line {si + 1}
+                                {s.linkTransactionId ? ` · invoice #${s.linkTransactionId}` : ''}
                               </td>
                               <td className="import-td-num" style={{ fontSize: '0.85em', color: mismatch ? '#c00' : '#888', fontWeight: mismatch ? 'bold' : undefined }}>
                                 {fmtAmt(splitRb)}{mismatch && ' ⚠'}
                               </td>
+                              <td style={{ fontWeight: s.refNo ? 600 : undefined }}>{s.refNo || '—'}</td>
                               <td>
                                 <select
                                   value={s.accCode || ''}
@@ -502,9 +1081,10 @@ const ImportModal = ({ accounts, onClose, onImported }) => {
                                 <input
                                   className="import-input"
                                   type="text"
+                                  inputMode="decimal"
                                   value={s.amount}
                                   style={{ width: 80 }}
-                                  onChange={e => updateSplit(r._key, s._sk, 'amount', parseFloat(String(e.target.value).replace(/,/g, '')) || 0)}
+                                  onChange={e => updateSplit(r._key, s._sk, 'amount', sanitizeAmountInput(e.target.value))}
                                 />
                                 <input
                                   className="import-input"
@@ -526,7 +1106,10 @@ const ImportModal = ({ accounts, onClose, onImported }) => {
                     }
 
                     return (
-                      <tr key={r._key} className={!r.accCode ? 'import-row-missing' : ''}>
+                      <React.Fragment key={r._key}>
+                      <tr
+                        className={`${!r.accCode ? 'import-row-missing' : ''} ${r._autoSplit ? 'import-row-autosplit' : ''} ${r._needsPayeePick ? 'import-row-needspayee' : ''}`}
+                      >
                         <td className="import-td-date">{r.date}</td>
                         <td>{r.payMethodDes}</td>
                         <td>{r.cheque}</td>
@@ -539,6 +1122,26 @@ const ImportModal = ({ accounts, onClose, onImported }) => {
                           const mismatch = rb != null && stmtBal != null && Math.abs(rb - stmtBal) > 0.01;
                           return <td className="import-td-num" style={{ color: mismatch ? '#c00' : undefined, fontWeight: mismatch ? 'bold' : undefined }}>{rb != null ? fmtAmt(rb) : ''}{mismatch && ' ⚠'}</td>;
                         })()}
+                        <td style={{ fontWeight: r.refNo ? 600 : undefined }}>
+                          {r.refNo || '—'}
+                          {r._autoSplit ? (
+                            <div style={{ fontSize: '0.72em', fontWeight: 500, color: '#1d4ed8' }}>
+                              auto {r._autoSplitPart || ''}
+                            </div>
+                          ) : null}
+                          {r.linkTransactionId ? (
+                            <div style={{ fontSize: '0.75em', fontWeight: 400, color: '#64748b' }}>
+                              #{r.linkTransactionId}
+                            </div>
+                          ) : null}
+                          {r._needsPayeePick ? (
+                            <div style={{ fontSize: '0.75em', fontWeight: 600, color: '#b45309' }}>
+                              {r.matchStatus || 'pick'} — select payee
+                            </div>
+                          ) : r.matchStatus === 'ambiguous' ? (
+                            <div style={{ fontSize: '0.75em', fontWeight: 400, color: '#b45309' }}>ambiguous</div>
+                          ) : null}
+                        </td>
                         <td>
                           <select
                             value={r.accCode || ''}
@@ -557,8 +1160,16 @@ const ImportModal = ({ accounts, onClose, onImported }) => {
                           <input
                             className="import-input"
                             type="text"
-                            value={r.accName}
-                            onChange={e => updateRow(r._key, 'accName', e.target.value)}
+                            value={r._needsPayeePick ? (r._bankPayee ?? r.accName) : r.accName}
+                            onChange={e => {
+                              if (r._needsPayeePick) {
+                                updateRow(r._key, '_bankPayee', e.target.value);
+                                updateRow(r._key, 'accName', e.target.value);
+                              } else {
+                                updateRow(r._key, 'accName', e.target.value);
+                              }
+                            }}
+                            placeholder={r._needsPayeePick ? 'Bank FPS / payee name' : ''}
                           />
                         </td>
                         <td>
@@ -574,6 +1185,62 @@ const ImportModal = ({ accounts, onClose, onImported }) => {
                           <button style={{ fontSize: '0.8em' }} onClick={() => splitRow(r._key)}>Split</button>
                         </td>
                       </tr>
+                      {r._needsPayeePick && (
+                        <tr className="import-row-needspayee-panel">
+                          <td colSpan="12" style={{ padding: '8px 12px', background: '#fff7ed', fontSize: '0.88em' }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                              <strong style={{ color: '#9a3412' }}>Select payee / invoice</strong>
+                              <span style={{ color: '#78716c' }}>
+                                Bank: {r._bankPayee || r.accName || '(no FPS name)'} · {r.date} · {fmtAmt(r.drAmount)}
+                              </span>
+                              <select
+                                className="import-select"
+                                value={r._pickOption || ''}
+                                onChange={(e) => updateRow(r._key, '_pickOption', e.target.value)}
+                                style={{ minWidth: 280 }}
+                              >
+                                <option value="">— choose invoice option —</option>
+                                {(r._matchOptions || []).map((opt, oi) => (
+                                  <option key={`opt-${oi}`} value={String(oi)}>
+                                    {opt.map((inv) => `#${inv.transactionId} ${inv.studentName} ($${fmtAmt(inv.net)})`).join(' + ')}
+                                  </option>
+                                ))}
+                                {(r._matchCandidates || [])
+                                  .filter((c) => !(r._matchOptions || []).some((opt) => opt.length === 1 && Number(opt[0].transactionId) === Number(c.transactionId)))
+                                  .map((c) => (
+                                    <option key={`c-${c.transactionId}`} value={`c:${c.transactionId}`}>
+                                      #{c.transactionId} {c.studentName} (${fmtAmt(c.net)})
+                                      {c.hasPhoto ? ' · photo' : ''}
+                                    </option>
+                                  ))}
+                              </select>
+                              <button
+                                type="button"
+                                className="import-parse-btn"
+                                style={{ padding: '4px 10px', fontSize: '0.85em' }}
+                                onClick={() => applyPayeePick(r._key)}
+                                disabled={!r._pickOption}
+                              >
+                                Apply + save fingerprint
+                              </button>
+                              <label style={{ display: 'flex', alignItems: 'center', gap: 4, color: '#57534e' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={r._teachPayee !== false}
+                                  onChange={(e) => updateRow(r._key, '_teachPayee', e.target.checked)}
+                                />
+                                Teach bank payee on import
+                              </label>
+                            </div>
+                            {!(r._matchOptions?.length || r._matchCandidates?.length) && (
+                              <div style={{ marginTop: 6, color: '#b45309' }}>
+                                No same-day unlinked invoices found — link later on Income, or Split manually.
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>
@@ -918,10 +1585,12 @@ const SplitModal = ({ tx, accounts, onClose, onSave }) => {
                 </td>
                 <td style={{ padding: '4px 8px' }}>
                   <input
-                    type="number"
+                    className="import-input"
+                    type="text"
+                    inputMode="decimal"
                     value={s.amount}
                     style={{ width: 90, textAlign: 'right' }}
-                    onChange={e => updateSplit(s._sk, 'amount', parseFloat(e.target.value) || 0)}
+                    onChange={e => updateSplit(s._sk, 'amount', sanitizeAmountInput(e.target.value))}
                   />
                 </td>
                 <td style={{ padding: '4px 8px' }}>
