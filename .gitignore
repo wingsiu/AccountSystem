@@ -14,6 +14,14 @@ backend/Packages/
 *.playground
 *.xcode
 
+# ArkAdmin is the iOS app. Track the project and shared scheme; keep user-specific Xcode state local.
+!frontend-ios/ArkAdmin.xcodeproj/
+!frontend-ios/ArkAdmin.xcodeproj/**
+!frontend-ios/ArkAdmin.xcodeproj/project.xcworkspace/
+!frontend-ios/ArkAdmin.xcodeproj/project.xcworkspace/**
+frontend-ios/ArkAdmin.xcodeproj/**/xcuserdata/
+frontend-ios/ArkAdmin.xcodeproj/**/xcuserdata/**
+
 # iOS Frontend
 frontend-ios/Pods/
 frontend-ios/.xcodeproj/

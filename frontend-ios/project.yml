@@ -1,0 +1,67 @@
+name: ArkAdmin
+options:
+  bundleIdPrefix: com.alpha
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+    # Personal team (wingsiu48@gmail.com). Same ID as Config/Signing.xcconfig.
+    DEVELOPMENT_TEAM: "986P48D4V4"
+
+targets:
+  ArkAdmin:
+    type: application
+    platform: iOS
+    sources:
+      - path: ArkAdmin
+      - path: Shared
+    resources:
+      - path: ArkAdmin/Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alpha.arkadmin
+        INFOPLIST_FILE: ArkAdmin/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ArkAdmin/ArkAdmin.entitlements
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: "986P48D4V4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: false
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: "1.0"
+    dependencies:
+      - target: ShareExtension
+        embed: true
+    scheme:
+      testTargets: []
+
+  ShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alpha.arkadmin.share
+        INFOPLIST_FILE: ShareExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: "986P48D4V4"
+        GENERATE_INFOPLIST_FILE: false
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: "1.0"
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+          - "@executable_path/../../Frameworks"

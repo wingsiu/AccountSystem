@@ -1,0 +1,8 @@
+// Personal team (wingsiu48@gmail.com).
+// The other personal team, BEYUXX6425 (alpha.at.ark@gmail.com), is at Apple's
+// free-account iPhone device limit, so this phone cannot be registered there.
+DEVELOPMENT_TEAM = 986P48D4V4
+CODE_SIGN_STYLE = Automatic
+
+// Optional override (gitignored): copy to Signing.local.xcconfig if needed
+#include? "Signing.local.xcconfig"
